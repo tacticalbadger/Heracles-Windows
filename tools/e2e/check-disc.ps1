@@ -114,6 +114,12 @@ try {
         $config = [System.IO.File]::ReadAllText((Join-Path $Root 'tools\update-config.json')) | ConvertFrom-Json
         $config.key -and $carried.key -ceq $config.key -and $carried.feed -ceq $config.feed
     }
+    # Without this one the GitHub board says it cannot connect.
+    Test-Ui 'disc: the app carries what it signs in to GitHub as' {
+        $carried = [System.IO.File]::ReadAllText("$drive\Heracles\Heracles.github.json") | ConvertFrom-Json
+        $config = [System.IO.File]::ReadAllText((Join-Path $Root 'tools\github-config.json')) | ConvertFrom-Json
+        $config.clientId -and $carried.clientId -ceq $config.clientId -and $carried.slug -ceq $config.slug
+    }
     Test-Ui 'disc: the picture of its icon is beside it, for its reminders' { (Get-Item "$drive\Heracles\Heracles.png").Length -gt 1000 }
 
     # --- 2. The app, started from the disc ---

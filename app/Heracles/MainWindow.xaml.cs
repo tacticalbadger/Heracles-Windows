@@ -122,6 +122,9 @@ public partial class MainWindow : Window
         file.Items.Add(Command("New _To-Do List", () => workspace.CreateNote(NoteKind.TodoList), Key.T, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+T"));
         file.Items.Add(Command("New Note_book", () => workspace.CreateNote(NoteKind.Notebook)));
         file.Items.Add(new Separator());
+        // The library's one GitHub board: opened, and made the first time.
+        file.Items.Add(Command("_GitHub Issues", workspace.OpenGitHubBoard).Id("GitHubIssues"));
+        file.Items.Add(new Separator());
         file.Items.Add(Command("_Quick Open…", () => workspace.IsSwitcherShown = true, Key.K, ModifierKeys.Control, "Ctrl+K"));
         file.Items.Add(new Separator());
         file.Items.Add(Command("_Import…", ChooseFilesToImport, Key.I, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+I"));
@@ -187,6 +190,7 @@ public partial class MainWindow : Window
             Ui.Item(header, () => Editor()?.Apply(new Heracles.Editor.EditorFormat.OfBlock(target)), gesture);
         format.Items.Add(Mark("_Bold", Heracles.Editor.TextMark.Bold, "Ctrl+B"));
         format.Items.Add(Mark("_Italic", Heracles.Editor.TextMark.Italic, "Ctrl+I"));
+        format.Items.Add(Mark("_Underline", Heracles.Editor.TextMark.Underline, "Ctrl+U"));
         format.Items.Add(Mark("_Strikethrough", Heracles.Editor.TextMark.Strike, "Ctrl+Shift+X"));
         format.Items.Add(Mark("_Code", Heracles.Editor.TextMark.Code, "Ctrl+E"));
         format.Items.Add(Ui.Item("_Link…", () => Editor()?.Apply(new Heracles.Editor.EditorFormat.OfLink()), "Ctrl+K"));

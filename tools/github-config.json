@@ -1,0 +1,5 @@
+{
+  "about": "The GitHub board: the app Heracles is registered as on GitHub, 'Heracles Notes' (https://github.com/apps/heracles-notes), the same one the Mac app signs in as. Both values are public: GitHub gives them to anyone who asks. Neither is a secret, and the app has none: it signs people in with a code they type at github.com, which needs the Client ID and nothing else. The package step (tools\\build.ps1 package) writes both beside the program as Heracles.github.json, and a copy without that file cannot connect. The slug is built into every copy as the link for choosing repositories, so the app is not to be renamed on GitHub once a version with it has shipped.",
+  "clientId": "Iv23liGJ0qUUlE1FKYHT",
+  "slug": "heracles-notes"
+}

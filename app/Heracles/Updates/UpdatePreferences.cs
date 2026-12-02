@@ -65,3 +65,42 @@ internal sealed record UpdatePreferences(bool Automatic = true, DateTimeOffset? 
         return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 }
+
+/// <summary>What is done about a newer version that a look has found.</summary>
+internal enum UpdateAnnouncement
+{
+    /// <summary>It is offered, in the update window.</summary>
+    Offer,
+
+    /// <summary>Nothing is said: the user chose to skip this build.</summary>
+    Skipped,
+
+    /// <summary>
+    /// Nothing is said: this build has been fetched already and is waiting
+    /// for the app to quit.
+    /// </summary>
+    Waiting,
+}
+
+internal static class UpdateAnnouncements
+{
+    /// <summary>
+    /// Whether a version that was found is offered. A look asked for from
+    /// the menu always answers. The daily look says nothing of a build its
+    /// user skipped, and nothing of one that is already fetched and will be
+    /// installed when the app quits: that one was offered, and taken. (Up
+    /// to 0.3.1 it was offered again every day until the app was quit, to
+    /// someone who had already said yes.)
+    /// </summary>
+    /// <param name="asked">Whether the look was asked for from the menu.</param>
+    /// <param name="foundBuild">The build the feed names.</param>
+    /// <param name="skippedBuild">The build the user chose to skip, if any.</param>
+    /// <param name="fetchedBuild">The build that is fetched and waiting, if any.</param>
+    public static UpdateAnnouncement Decide(bool asked, int foundBuild, int? skippedBuild, int? fetchedBuild)
+    {
+        if (asked) return UpdateAnnouncement.Offer;
+        if (fetchedBuild == foundBuild) return UpdateAnnouncement.Waiting;
+        if (skippedBuild == foundBuild) return UpdateAnnouncement.Skipped;
+        return UpdateAnnouncement.Offer;
+    }
+}

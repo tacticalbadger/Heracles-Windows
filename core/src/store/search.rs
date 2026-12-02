@@ -59,7 +59,10 @@ impl Store {
         };
         self.read(|connection| {
             let mut statement = connection.prepare(
-                "SELECT note.id, note.kind, note.parent_id, note.title, note.icon, note.position,
+                "SELECT note.id,
+                        CASE WHEN EXISTS (SELECT 1 FROM github_board WHERE github_board.note_id = note.id)
+                             THEN 'githubboard' ELSE note.kind END,
+                        note.parent_id, note.title, note.icon, note.position,
                         note.favorited, note.archived, note.trashed, note.created_at, note.updated_at,
                         snippet(notes_fts, 1, ?2, ?3, '…', ?4)
                  FROM notes_fts

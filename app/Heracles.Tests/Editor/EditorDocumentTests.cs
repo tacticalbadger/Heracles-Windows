@@ -410,6 +410,33 @@ public sealed class TurnIntoTests
     }
 
     [Fact]
+    public void AToggleHeadingIsAToggleWhoseFirstBlockIsTheHeading()
+    {
+        // A block with text: the heading keeps its id and its words.
+        var result = Edit(Doc(P("a", "Text")), (document, ids) => document.Turn("a", BlockTarget.ToggleHeading(2), ids));
+        Assert.Equal("toggle#n1\n  h2#a Text", result.Outline);
+        Assert.Equal("a|0", result.Selection);
+        // What was nested in a list item follows the heading, inside the
+        // toggle: only a list item can hold blocks.
+        result = Edit(
+            Doc(Bullet("a", "Text", P("b", "Under"))), (document, ids) => document.Turn("a", BlockTarget.ToggleHeading(1), ids));
+        Assert.Equal("toggle#n1\n  h1#a Text\n  p#b Under", result.Outline);
+        // A container becomes the toggle, and its first block the heading.
+        result = Edit(
+            Doc(Quote("q", P("a", "A"), P("b", "B"))), (document, ids) => document.Turn("q", BlockTarget.ToggleHeading(3), ids));
+        Assert.Equal("toggle#q\n  h3#a A\n  p#b B", result.Outline);
+        // A plain toggle is made a toggle heading the same way.
+        result = Edit(
+            Doc(Toggle("t", P("a", "A"), P("b", "B"))), (document, ids) => document.Turn("t", BlockTarget.ToggleHeading(1), ids));
+        Assert.Equal("toggle#t\n  h1#a A\n  p#b B", result.Outline);
+        // A target says what it is.
+        Assert.True(BlockTarget.ToggleHeading(1).IsToggleHeading);
+        Assert.False(BlockTarget.Toggle.IsToggleHeading);
+        Assert.False(BlockTarget.Heading(1).IsToggleHeading);
+        Assert.NotEqual(BlockTarget.Toggle, BlockTarget.ToggleHeading(1));
+    }
+
+    [Fact]
     public void AContainerChangesKindOrLetsItsBlocksOut()
     {
         var result = Edit(

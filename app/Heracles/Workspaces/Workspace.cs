@@ -115,7 +115,8 @@ internal sealed class Workspace
         get
         {
             if (ActiveNote is not { Trashed: false } active) return null;
-            return active.Kind == NoteKind.TodoList ? active.ParentId : active.Id;
+            // A to-do list and the GitHub board show a board, not what is under them.
+            return active.Kind is NoteKind.TodoList or NoteKind.GithubBoard ? active.ParentId : active.Id;
         }
     }
 
@@ -124,6 +125,12 @@ internal sealed class Workspace
         var note = Model.CreateNote(kind, ParentForNewNotes);
         if (note is not null && kind != NoteKind.Notebook) Tree = Tree.Open(note.Id);
         return note;
+    }
+
+    /// <summary>The library's one GitHub board: opened, and made the first time.</summary>
+    public void OpenGitHubBoard()
+    {
+        if (Model.Attempt(Model.Store.OpenGithubBoard) is { } board) Open(board.Id);
     }
 
     // Import and export

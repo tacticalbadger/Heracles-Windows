@@ -34,6 +34,15 @@ internal readonly record struct BlockTarget
 
     public static BlockTarget Toggle => new(BlockKind.Toggle);
 
+    /// <summary>
+    /// A toggle whose first block is a heading of this level: a heading that
+    /// folds what is under it. Nothing about how a note is stored is new.
+    /// </summary>
+    public static BlockTarget ToggleHeading(int level) => new(BlockKind.Toggle, level);
+
+    /// <summary>Whether this is a toggle heading, and not a plain toggle.</summary>
+    public bool IsToggleHeading => Kind == BlockKind.Toggle && Level > 0;
+
     public static BlockTarget Code => new(BlockKind.Code);
 
     public static BlockTarget Divider => new(BlockKind.Divider);
@@ -396,6 +405,16 @@ internal sealed partial class EditorDocument
 
     // Turning a block into another kind
 
+    /// <summary>
+    /// A block with text as a heading, and after it what was nested in the
+    /// block: only a list item can hold blocks.
+    /// </summary>
+    private static List<Block> HeadingOf(Block block, int level)
+    {
+        var heading = new Block(block.Id, BlockKind.Heading, block.Text) { Level = level };
+        return [heading, .. block.Children];
+    }
+
     public EditorSelection Turn(string id, BlockTarget into, BlockIds ids)
     {
         if (PathTo(id) is not { } path) return EditorSelection.None;
@@ -410,6 +429,13 @@ internal sealed partial class EditorDocument
             {
                 block.Kind = into.Kind;
                 block.Attrs = [];
+                // A closed toggle shows its first block, so that is the heading.
+                if (into.IsToggleHeading && block.Children.Count > 0 && block.Children[0].HasText)
+                {
+                    var first = block.Children[0];
+                    block.Children.RemoveAt(0);
+                    block.Children.InsertRange(0, HeadingOf(first, into.Level));
+                }
             }
             else
             {
@@ -423,7 +449,7 @@ internal sealed partial class EditorDocument
 
         if (IsWrapper(into.Kind))
         {
-            siblings[index] = new Block(ids.Make(), into.Kind, children: [block]);
+            siblings[index] = new Block(ids.Make(), into.Kind, children: into.IsToggleHeading ? HeadingOf(block, into.Level) : [block]);
             return EditorSelection.Caret(id, 0);
         }
 

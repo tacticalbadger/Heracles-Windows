@@ -365,46 +365,78 @@ internal sealed partial class BlockEditorView : HandLaidView
 
 /// <summary>A command in the slash menu.</summary>
 /// <param name="Glyph">A letter or two that stands for the block, drawn beside its name.</param>
-internal sealed record SlashCommand(string Title, string Detail, string Glyph, BlockTarget Target)
+/// <param name="OtherNames">
+/// Other words people look for this block by. Each is one lowercase word: a
+/// space typed after the slash closes the menu.
+/// </param>
+internal sealed record SlashCommand(string Title, string Detail, string Glyph, BlockTarget Target, params string[] OtherNames)
 {
     public static IReadOnlyList<SlashCommand> All { get; } =
     [
-        new("Text", "Plain paragraph", "¶", BlockTarget.Paragraph),
-        new("Heading 1", "Big section heading", "H1", BlockTarget.Heading(1)),
-        new("Heading 2", "Medium section heading", "H2", BlockTarget.Heading(2)),
-        new("Heading 3", "Smaller section heading", "H3", BlockTarget.Heading(3)),
-        new("Heading 4", "Small heading", "H4", BlockTarget.Heading(4)),
-        new("Bullet list", "A list with bullets", "•", BlockTarget.Bullet),
-        new("Numbered list", "A list with numbers", "1.", BlockTarget.Numbered),
-        new("Task list", "Things to tick off", "[ ]", BlockTarget.Todo),
-        new("Quote", "Set a passage apart", "”", BlockTarget.Quote),
-        new("Callout", "A panel with an icon", "!", BlockTarget.Callout),
-        new("Toggle", "Blocks you can fold away", ">", BlockTarget.Toggle),
-        new("Divider", "A line across the page", "—", BlockTarget.Divider),
-        new("Code", "A block of code", "{ }", BlockTarget.Code),
+        new("Text", "Plain paragraph", "¶", BlockTarget.Paragraph, "paragraph", "plain"),
+        new("Heading 1", "Big section heading", "H1", BlockTarget.Heading(1), "header", "title", "h1"),
+        new("Heading 2", "Medium section heading", "H2", BlockTarget.Heading(2), "header", "title", "h2"),
+        new("Heading 3", "Smaller section heading", "H3", BlockTarget.Heading(3), "header", "title", "h3"),
+        new("Heading 4", "Small heading", "H4", BlockTarget.Heading(4), "header", "title", "h4"),
+        new("Bullet list", "A list with bullets", "•", BlockTarget.Bullet, "unordered", "ul", "dots"),
+        new("Numbered list", "A list with numbers", "1.", BlockTarget.Numbered, "ordered", "ol"),
+        new("Task list", "Things to tick off", "[ ]", BlockTarget.Todo, "todo", "checkbox", "checklist"),
+        new("Quote", "Set a passage apart", "”", BlockTarget.Quote, "blockquote", "citation"),
+        new("Callout", "A panel with an icon", "!", BlockTarget.Callout, "note", "info", "tip", "warning", "panel"),
+        new("Toggle", "Blocks you can fold away", ">", BlockTarget.Toggle, "collapsible", "collapse", "fold", "expand", "details"),
+        new("Toggle heading 1", "Folding heading", ">H1", BlockTarget.ToggleHeading(1), "collapsible", "collapse", "fold", "header"),
+        new("Toggle heading 2", "Folding heading", ">H2", BlockTarget.ToggleHeading(2), "collapsible", "collapse", "fold", "header"),
+        new("Toggle heading 3", "Folding heading", ">H3", BlockTarget.ToggleHeading(3), "collapsible", "collapse", "fold", "header"),
+        new("Divider", "A line across the page", "—", BlockTarget.Divider, "separator", "line", "rule", "hr"),
+        new("Code", "A block of code", "{ }", BlockTarget.Code, "snippet", "pre"),
     ];
 
-    /// <summary>The commands whose names match what was typed after the slash.</summary>
+    /// <summary>
+    /// The commands that match what was typed after the slash: those whose
+    /// title begins with it, then those whose title holds it, then those
+    /// another of their names begins with.
+    /// </summary>
     public static IReadOnlyList<SlashCommand> Matching(string query)
     {
         if (query.Length == 0) return All;
         bool Starts(SlashCommand command) => command.Title.StartsWith(query, StringComparison.OrdinalIgnoreCase);
+        bool Holds(SlashCommand command) => command.Title.Contains(query, StringComparison.OrdinalIgnoreCase);
         return
         [
             .. All.Where(Starts),
-            .. All.Where(command => !Starts(command) && command.Title.Contains(query, StringComparison.OrdinalIgnoreCase)),
+            .. All.Where(command => !Starts(command) && Holds(command)),
+            .. All.Where(command => !Holds(command)
+                && command.OtherNames.Any(name => name.StartsWith(query, StringComparison.OrdinalIgnoreCase))),
         ];
     }
+
+    // A record compares an array by reference: two commands are the same
+    // command when they say the same.
+    public bool Equals(SlashCommand? other) =>
+        other is not null && Title == other.Title && Detail == other.Detail && Glyph == other.Glyph && Target == other.Target
+        && OtherNames.SequenceEqual(other.OtherNames);
+
+    public override int GetHashCode() => HashCode.Combine(Title, Target);
 }
 
-/// <summary>The list of blocks that opens when a slash is typed.</summary>
+/// <summary>
+/// The list of blocks that opens when a slash is typed. It shows nine rows
+/// and scrolls to the rest: with the wheel, by the selection moving past
+/// the last row in sight, and with a bar that is drawn the whole time there
+/// are rows out of sight. (Up to 0.3.1 it drew nine rows and gave no sign
+/// of the others.)
+/// </summary>
 internal sealed class SlashMenuView : FrameworkElement
 {
     private const double RowHeight = 30;
-    private const int MaxRows = 9;
+    private const double BarWidth = 10;
+
+    /// <summary>How many rows are in sight at once.</summary>
+    public const int MaxRows = 9;
 
     private IReadOnlyList<SlashCommand> items = [];
     private int selected;
+    private int top;
 
     /// <summary>Called with the index of a command that was clicked.</summary>
     public Action<int> Choose { get; set; } = _ => { };
@@ -415,6 +447,7 @@ internal sealed class SlashMenuView : FrameworkElement
         set
         {
             items = value;
+            top = TopFor(top, selected, items.Count);
             InvalidateVisual();
         }
     }
@@ -425,14 +458,39 @@ internal sealed class SlashMenuView : FrameworkElement
         set
         {
             selected = value;
+            top = TopFor(top, selected, items.Count);
             InvalidateVisual();
         }
     }
 
-    /// <summary>The first row drawn, so the selected row is always among those shown.</summary>
-    private int FirstRow => Math.Min(Math.Max(selected - MaxRows + 1, 0), Math.Max(items.Count - MaxRows, 0));
+    /// <summary>The first row in sight.</summary>
+    public int FirstRow => top;
 
-    public Size FittingSize => new(250, Math.Min(Math.Max(items.Count, 1), MaxRows) * RowHeight + 8);
+    /// <summary>Whether there are more rows than are in sight, so that a bar is drawn.</summary>
+    public bool Scrolls => items.Count > MaxRows;
+
+    /// <summary>
+    /// The first row to show, given the one shown first now: moved only as
+    /// far as it takes to have the selected row in sight, and never past
+    /// the end of the list.
+    /// </summary>
+    public static int TopFor(int top, int selected, int count)
+    {
+        if (selected >= 0 && selected < top) top = selected;
+        if (selected >= top + MaxRows) top = selected - MaxRows + 1;
+        return Math.Clamp(top, 0, Math.Max(count - MaxRows, 0));
+    }
+
+    /// <summary>Scroll by rows, as the wheel does. The selection stays where it is.</summary>
+    public void ScrollBy(int rows)
+    {
+        var moved = Math.Clamp(top + rows, 0, Math.Max(items.Count - MaxRows, 0));
+        if (moved == top) return;
+        top = moved;
+        InvalidateVisual();
+    }
+
+    public Size FittingSize => new(250 + (Scrolls ? BarWidth : 0), Math.Min(Math.Max(items.Count, 1), MaxRows) * RowHeight + 8);
 
     private FormattedText Words(string text, double size, Brush brush) => new(
         text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
@@ -453,11 +511,20 @@ internal sealed class SlashMenuView : FrameworkElement
             drawing.DrawText(Words("No such block", 11, quiet), new Point(12, 12));
             return;
         }
-        var first = FirstRow;
+        var first = top;
+        var bar = Scrolls ? BarWidth : 0;
+        if (Scrolls)
+        {
+            // The bar: where the rows in sight are among all of them.
+            var track = new Rect(RenderSize.Width - bar - 1, 6, 4, Math.Max(RenderSize.Height - 12, 0));
+            var thumb = new Rect(
+                track.Left, track.Top + track.Height * first / items.Count, track.Width, Math.Max(track.Height * MaxRows / items.Count, 12));
+            drawing.DrawRoundedRectangle(quiet, null, thumb, 2, 2);
+        }
         for (var row = 0; row < MaxRows && first + row < items.Count; row++)
         {
             var item = items[first + row];
-            var line = new Rect(4, 4 + row * RowHeight, Math.Max(RenderSize.Width - 8, 0), RowHeight);
+            var line = new Rect(4, 4 + row * RowHeight, Math.Max(RenderSize.Width - 8 - bar, 0), RowHeight);
             if (first + row == selected) drawing.DrawRoundedRectangle(Ui.Accent(0.18), null, line, 5, 5);
             var glyph = Words(item.Glyph, 11, quiet);
             drawing.DrawText(glyph, new Point(line.Left + 17 - glyph.Width / 2, line.Top + (RowHeight - glyph.Height) / 2));
@@ -474,10 +541,24 @@ internal sealed class SlashMenuView : FrameworkElement
     protected override HitTestResult HitTestCore(PointHitTestParameters parameters) =>
         new PointHitTestResult(this, parameters.HitPoint);
 
+    /// <summary>The command drawn at a height in the menu, wherever the list is scrolled to. -1 for none.</summary>
+    public int RowAt(double y)
+    {
+        if (y < 4) return -1;
+        var row = (int)((y - 4) / RowHeight);
+        return row < MaxRows && top + row < items.Count ? top + row : -1;
+    }
+
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
-        var row = (int)((e.GetPosition(this).Y - 4) / RowHeight) + FirstRow;
-        if (row >= 0 && row < items.Count) Choose(row);
+        if (RowAt(e.GetPosition(this).Y) is >= 0 and var row) Choose(row);
+        e.Handled = true;
+    }
+
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        // The menu scrolls, and the page under it stays where it is.
+        ScrollBy(e.Delta > 0 ? -3 : 3);
         e.Handled = true;
     }
 }

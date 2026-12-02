@@ -44,7 +44,7 @@ internal sealed class UpdateCenter
     private bool looking;
     private UpdateWindow? window;
     private CancellationTokenSource? fetching;
-    private (string Folder, string Version)? ready;
+    private (string Folder, string Version, int Build)? ready;
     private bool restartAfterInstall;
 
     /// <summary>Whether this run looks for updates at all.</summary>
@@ -165,12 +165,18 @@ internal sealed class UpdateCenter
             switch (result.Kind)
             {
                 case UpdateCheckKind.Found when result is { Manifest: { } manifest, Archive: { } archive }:
-                    if (!manual && manifest.Build == preferences.SkippedBuild)
+                    switch (UpdateAnnouncements.Decide(manual, manifest.Build, preferences.SkippedBuild, ready?.Build))
                     {
-                        Log.Info($"updates: {manifest.Version} was skipped, so nothing is said of it");
-                        break;
+                        case UpdateAnnouncement.Skipped:
+                            Log.Info($"updates: {manifest.Version} was skipped, so nothing is said of it");
+                            break;
+                        case UpdateAnnouncement.Waiting:
+                            Log.Info($"updates: {manifest.Version} is fetched already and waits for the app to quit, so nothing is said of it");
+                            break;
+                        default:
+                            Offer(manifest, archive, asked: manual);
+                            break;
                     }
-                    Offer(manifest, archive, asked: manual);
                     break;
                 case UpdateCheckKind.NothingNewer when manual:
                     Prompts.Message(owner(), "Heracles is up to date", $"Heracles {AppVersion.Current.Version} is the newest version there is.");
@@ -211,7 +217,7 @@ internal sealed class UpdateCenter
         if (owner() is { IsVisible: true } over) offer.Owner = over;
         else offer.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         // Fetched already, and still waiting for the app to quit.
-        if (ready is { } waiting && waiting.Version == manifest.Version) offer.ShowReady();
+        if (ready is { } waiting && waiting.Build == manifest.Build) offer.ShowReady();
 
         offer.InstallChosen += () => _ = Fetch(offer, manifest, archive);
         offer.CancelChosen += () => fetching?.Cancel();
@@ -246,7 +252,7 @@ internal sealed class UpdateCenter
         try
         {
             var folder = await updater.FetchAsync(manifest, archive, offer.Progress, called.Token);
-            ready = (folder, manifest.Version);
+            ready = (folder, manifest.Version, manifest.Build);
             offer.ShowReady();
         }
         catch (OperationCanceledException)

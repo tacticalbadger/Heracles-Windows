@@ -18,6 +18,7 @@ internal static class EditorTestSupport
         if (span.Style.Bold) marks += "b";
         if (span.Style.Italic) marks += "i";
         if (span.Style.Strike) marks += "s";
+        if (span.Style.Underline) marks += "u";
         if (span.Style.Code) marks += "c";
         if (span.Style.Link is { } link) marks += $"<{link.Href}>";
         if (span.Atom is not null) marks += "@";

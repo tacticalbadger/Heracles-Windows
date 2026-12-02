@@ -122,6 +122,7 @@ public partial class App : Application
         }
 
         RegisterWithWindows(Model);
+        StartGitHub(Model);
 
         var saved = WindowStates.Load(AppPaths.WindowsPath);
         if (saved.Count == 0) OpenWindow();
@@ -141,6 +142,64 @@ public partial class App : Application
 
         // Over-the-air updates. Not every run looks: see UpdatePolicy.
         UpdateCenter.Shared.Start(e.Args, () => frontmost, ExitApp);
+    }
+
+    /// <summary>
+    /// Let this run talk to GitHub for the GitHub board, or say why it does
+    /// not: see <see cref="Heracles.GitHub.GitHubPolicy"/>. Nothing is asked
+    /// of GitHub until the board, or a card of it, is on screen.
+    /// </summary>
+    private void StartGitHub(AppModel model)
+    {
+        var policy = Heracles.GitHub.GitHubPolicy.Decide(
+            Environment.GetEnvironmentVariable, Heracles.GitHub.GitHubApp.Load(AppContext.BaseDirectory));
+        Log.Info(policy.IsOn ? "github: this run may connect" : "github: off: " + policy.WhyOff);
+        model.StartGitHub(policy, OpenOnGitHub, text =>
+        {
+            // The clipboard can be held by another program for a moment.
+            try { Clipboard.SetText(text); }
+            catch (COMException error) { Log.Error("github: the clipboard would not take the text", error); }
+        });
+        // Back at the front, a board that is showing looks at GitHub again.
+        Activated += (_, _) => model.GitHub.AppBecameActive();
+    }
+
+    /// <summary>
+    /// Open one of GitHub's own pages in the person's browser. Nothing of
+    /// them is shown inside the app, and nothing that is not GitHub's is
+    /// opened from here.
+    /// </summary>
+    private static void OpenOnGitHub(Uri page)
+    {
+        if (page.Scheme != Uri.UriSchemeHttps || page.Host != "github.com") return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Log.Error("github: the browser could not be opened", error);
+        }
+    }
+
+    /// <summary>
+    /// A change that is on its way to GitHub when the app quits is given a
+    /// moment to be answered, so that the library records what GitHub said.
+    /// The answers come back on this thread, so it is kept turning.
+    /// </summary>
+    private void WaitForGitHub()
+    {
+        if (Model is not { GitHub.Busy: > 0 } model) return;
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            while (model.GitHub.Busy > 0 && waited.Elapsed < TimeSpan.FromSeconds(4))
+            {
+                var frame = new DispatcherFrame();
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, () => frame.Continue = false);
+                Dispatcher.PushFrame(frame);
+                Thread.Sleep(15);
+            }
+        }
+        catch (InvalidOperationException) { }
+        if (model.GitHub.Busy > 0) Log.Info("github: quit with a change still unanswered");
     }
 
     /// <summary>
@@ -285,6 +344,7 @@ public partial class App : Application
         }
         // Whatever way the app is ending, an editor may still hold typing.
         Model?.SaveEverything();
+        WaitForGitHub();
         Model?.Dispose();
         Store?.Dispose();
         instance?.Dispose();

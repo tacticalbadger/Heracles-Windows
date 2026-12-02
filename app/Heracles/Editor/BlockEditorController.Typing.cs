@@ -775,6 +775,9 @@ internal sealed partial class BlockEditorController
             case (Key.E, ModifierKeys.Control):
                 Toggle(TextMark.Code);
                 break;
+            case (Key.U, ModifierKeys.Control):
+                Toggle(TextMark.Underline);
+                break;
             case (Key.X, ControlShift):
                 Toggle(TextMark.Strike);
                 break;

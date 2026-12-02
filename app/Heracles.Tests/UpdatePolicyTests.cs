@@ -149,3 +149,38 @@ public sealed class AppVersionTests
         Assert.True(AppVersion.Current.Build >= 0);
     }
 }
+
+/// <summary>
+/// Whether a version that a look found is offered. The fault this guards:
+/// someone who had said yes to an update, and had it fetched, was offered
+/// it again every day until the app was quit.
+/// </summary>
+public sealed class UpdateAnnouncementTests
+{
+    [Fact]
+    public void TheDailyLookOffersWhatItFinds() =>
+        Assert.Equal(UpdateAnnouncement.Offer, UpdateAnnouncements.Decide(asked: false, foundBuild: 53, skippedBuild: null, fetchedBuild: null));
+
+    [Fact]
+    public void TheDailyLookSaysNothingOfAVersionThatIsFetchedAndWaitsForTheAppToQuit() =>
+        Assert.Equal(UpdateAnnouncement.Waiting, UpdateAnnouncements.Decide(asked: false, foundBuild: 53, skippedBuild: null, fetchedBuild: 53));
+
+    [Fact]
+    public void TheDailyLookSaysNothingOfAVersionThatWasSkipped() =>
+        Assert.Equal(UpdateAnnouncement.Skipped, UpdateAnnouncements.Decide(asked: false, foundBuild: 53, skippedBuild: 53, fetchedBuild: null));
+
+    [Fact]
+    public void AVersionNewerThanTheOneThatWaitsIsOffered() =>
+        Assert.Equal(UpdateAnnouncement.Offer, UpdateAnnouncements.Decide(asked: false, foundBuild: 54, skippedBuild: null, fetchedBuild: 53));
+
+    [Fact]
+    public void AVersionNewerThanTheOneThatWasSkippedIsOffered() =>
+        Assert.Equal(UpdateAnnouncement.Offer, UpdateAnnouncements.Decide(asked: false, foundBuild: 54, skippedBuild: 53, fetchedBuild: null));
+
+    [Fact]
+    public void ALookAskedForFromTheMenuAlwaysAnswers()
+    {
+        Assert.Equal(UpdateAnnouncement.Offer, UpdateAnnouncements.Decide(asked: true, foundBuild: 53, skippedBuild: 53, fetchedBuild: null));
+        Assert.Equal(UpdateAnnouncement.Offer, UpdateAnnouncements.Decide(asked: true, foundBuild: 53, skippedBuild: null, fetchedBuild: 53));
+    }
+}

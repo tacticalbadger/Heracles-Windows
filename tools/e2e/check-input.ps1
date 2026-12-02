@@ -212,6 +212,37 @@ $null = Wait-Ui { Find-Ui -Id "Tab:${right}:$budget" }
 Send-Drag "Tab:${right}:$budget" "Tab:${pane}:$note"
 Test-Ui 'panes: a tab dragged onto another pane''s tabs moves there' { (Find-Ui -Id "Tab:${pane}:$budget") -and -not (Find-Ui -Id "Tab:${right}:$budget") }
 
+# --- 6. The sidebar is arranged by dragging ---
+# The rows of the tree, top to bottom, by the note each is for.
+function Get-TreeOrder { @(Get-UiIds -Prefix 'note:' -Within 'Sidebar') }
+$tripRow = Get-UiId -Name 'Trip' -Prefix 'note:' -Within 'Sidebar'
+$budgetRow = Get-UiId -Name 'Budget' -Prefix 'note:' -Within 'Sidebar'
+$everyRow = Get-UiId -Name 'Every kind of block' -Prefix 'note:' -Within 'Sidebar'
+$plansRow = Get-UiId -Name 'Plans' -Prefix 'note:' -Within 'Sidebar'
+$packingRow = Get-UiId -Name 'Packing' -Prefix 'note:' -Within 'Sidebar'
+Test-Ui 'sidebar: before any drag, Budget is listed before Every kind of block, and Plans before Packing' {
+    $order = Get-TreeOrder
+    [array]::IndexOf($order, $budgetRow) -lt [array]::IndexOf($order, $everyRow) -and [array]::IndexOf($order, $plansRow) -lt [array]::IndexOf($order, $packingRow)
+}
+# Let go on the middle of a page, a note goes inside it, and the page opens to show it.
+Send-Drag $everyRow $tripRow
+Test-Ui 'sidebar: a note dragged onto a page goes inside it, listed right under it' {
+    $order = Get-TreeOrder
+    [array]::IndexOf($order, $everyRow) -eq [array]::IndexOf($order, $tripRow) + 1 -and [array]::IndexOf($order, $budgetRow) -gt [array]::IndexOf($order, $everyRow)
+}
+# Let go on the upper edge of a row, it goes before that row.
+$plansRect = Get-UiRect $plansRow
+$upperEdge = if ($plansRect) { -[int]($plansRect[3] * 0.4) } else { -12 }
+Send-Drag $packingRow $plansRow -Down $upperEdge
+Test-Ui 'sidebar: a to-do list dragged onto the upper edge of a section lands before it' {
+    $order = Get-TreeOrder
+    [array]::IndexOf($order, $packingRow) -ge 0 -and [array]::IndexOf($order, $packingRow) -lt [array]::IndexOf($order, $plansRow)
+}
+Test-Ui 'sidebar: and nothing else was moved by it' {
+    $order = Get-TreeOrder
+    [array]::IndexOf($order, $everyRow) -eq [array]::IndexOf($order, $tripRow) + 1 -and [array]::IndexOf($order, $tripRow) -gt [array]::IndexOf($order, $plansRow)
+}
+
 Test-Ui 'the log holds no unhandled exception' { -not ((Get-Content $LogFile -ErrorAction SilentlyContinue) -match 'unhandled exception') }
 Test-Ui 'the log shows nothing going wrong' { -not ((Get-Content $LogFile -ErrorAction SilentlyContinue) -match 'error shown') }
 Invoke-UiMenu 'File' 'Exit'

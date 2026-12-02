@@ -177,6 +177,12 @@ else {
         # The key the copies in this package will check a feed against.
         $settingsPath = Join-Path $Out ($archive.BaseName + '\Heracles.update.json')
         if (-not (Test-Path $settingsPath)) { throw "the staged folder for $($archive.Name) has no Heracles.update.json; run the package step again" }
+        # A release whose copies cannot connect the GitHub board is not one to send.
+        $githubPath = Join-Path $Out ($archive.BaseName + '\Heracles.github.json')
+        $registered = if (Test-Path $githubPath) { [System.IO.File]::ReadAllText($githubPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json } else { $null }
+        if ($null -eq $registered -or -not $registered.clientId -or -not $registered.slug) {
+            Stop-Publish "the package for $arch does not say what it signs in to GitHub as (Heracles.github.json). Package again."
+        }
         $settings = [System.IO.File]::ReadAllText($settingsPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
         if ($settings.feed -ne $config.feed -or $settings.key -ne $config.key) {
             Stop-Publish "the package for $arch was made with another update key or feed address than tools\update-config.json has. Package again."

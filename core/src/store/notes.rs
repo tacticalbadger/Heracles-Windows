@@ -8,8 +8,13 @@ use crate::error::{CoreError, Result};
 use crate::model::{NewNote, Note, NoteKind, StoredDocument};
 use rusqlite::{Connection, Row, params};
 
-const NOTE_COLUMNS: &str =
-    "id, kind, parent_id, title, icon, position, favorited, archived, trashed, created_at, updated_at";
+/// The second of these is the note's kind as the app is told it. The GitHub
+/// board is stored as the to-do list it is underneath, and told apart by its
+/// row in `github_board`. Read from the table `notes` under its own name.
+const NOTE_COLUMNS: &str = "id, \
+     CASE WHEN EXISTS (SELECT 1 FROM github_board WHERE github_board.note_id = notes.id) \
+          THEN 'githubboard' ELSE kind END, \
+     parent_id, title, icon, position, favorited, archived, trashed, created_at, updated_at";
 
 /// A note and everything under it, the note itself first.
 const SUBTREE: &str = "WITH RECURSIVE subtree(id) AS (
@@ -47,14 +52,14 @@ pub(crate) fn require_note(connection: &Connection, id: &str) -> Result<Note> {
 }
 
 /// The position after the last child of `parent_id`.
-fn next_position(connection: &Connection, parent_id: Option<&str>) -> Result<i64> {
+pub(super) fn next_position(connection: &Connection, parent_id: Option<&str>) -> Result<i64> {
     let sql = "SELECT COALESCE(MAX(position) + 1, 0) FROM notes WHERE parent_id IS ?1";
     Ok(connection.query_row(sql, [parent_id], |row| row.get(0))?)
 }
 
 /// The default home for content with no parent given: the first notebook in
 /// manual order, preferring one that is not in the trash.
-fn first_notebook(connection: &Connection) -> Result<Option<String>> {
+pub(super) fn first_notebook(connection: &Connection) -> Result<Option<String>> {
     let sql = "SELECT id FROM notes WHERE kind = 'notebook' ORDER BY trashed, position, key LIMIT 1";
     query_optional(connection, sql, [], |row| row.get(0))
 }
@@ -63,17 +68,17 @@ fn subtree_ids(connection: &Connection, id: &str) -> Result<Vec<String>> {
     query_ids(connection, &format!("{SUBTREE} SELECT id FROM subtree"), [id])
 }
 
-struct NoteRow<'a> {
-    id: &'a str,
-    kind: NoteKind,
-    parent_id: Option<&'a str>,
-    title: &'a str,
-    icon: Option<&'a str>,
-    position: i64,
-    now: &'a str,
+pub(super) struct NoteRow<'a> {
+    pub(super) id: &'a str,
+    pub(super) kind: NoteKind,
+    pub(super) parent_id: Option<&'a str>,
+    pub(super) title: &'a str,
+    pub(super) icon: Option<&'a str>,
+    pub(super) position: i64,
+    pub(super) now: &'a str,
 }
 
-fn insert_note(connection: &Connection, row: NoteRow<'_>) -> Result<()> {
+pub(super) fn insert_note(connection: &Connection, row: NoteRow<'_>) -> Result<()> {
     connection.execute(
         "INSERT INTO notes (id, kind, parent_id, title, icon, position, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
@@ -185,6 +190,10 @@ impl Store {
     pub fn create_note(&self, new: NewNote) -> Result<Note> {
         self.write(|tx, changes| {
             let kind = new.kind.unwrap_or(NoteKind::Page);
+            if kind == NoteKind::GithubBoard {
+                // There is one to a library, with columns of its own.
+                return Err(CoreError::invalid("the GitHub board is opened, not made like other notes"));
+            }
             let title = new.title.as_deref().map(str::trim).filter(|title| !title.is_empty());
             let parent_id = match (kind, new.parent_id) {
                 (NoteKind::Notebook, _) => None,
@@ -351,6 +360,10 @@ impl Store {
     pub fn duplicate_note(&self, id: &str) -> Result<Note> {
         self.write(|tx, changes| {
             let note = require_note(tx, id)?;
+            if note.kind == NoteKind::GithubBoard {
+                // A copy's cards would be issues with no issue behind them.
+                return Err(CoreError::invalid("the GitHub board cannot be duplicated"));
+            }
             let copy_id = new_id();
             let title = match note.title.as_str() {
                 "" => "Untitled".to_string(),

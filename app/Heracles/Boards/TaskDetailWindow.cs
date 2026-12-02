@@ -86,10 +86,25 @@ internal sealed class TaskDetailWindow : Window
         window.Show();
     }
 
+    // An issue's card on the GitHub board. Its title, its labels, its
+    // comments and whether it is closed are then GitHub's, and are changed
+    // by asking GitHub: what is public about it has a part of its own, and
+    // the labels and comments a to-do task has are not shown.
+    private readonly Heracles.GitHub.GitHubPublicFields publicFields;
+    private readonly TextBlock labelsSection = Section("Labels");
+    private readonly TextBlock commentsSection = Section("Comments");
+    private readonly Button deleteButton;
+    private readonly Button removeCard;
+    private GithubCard? card;
+
+    /// <summary>The card GitHub is being looked at for while this window is open.</summary>
+    private string? watching;
+
     private TaskDetailWindow(AppModel model, string todoListId, string taskId)
     {
         this.model = model;
         detail = new TaskDetail(model, todoListId, taskId);
+        publicFields = new Heracles.GitHub.GitHubPublicFields(model) { Visibility = Visibility.Collapsed };
 
         Width = 560;
         Height = 640;
@@ -107,20 +122,29 @@ internal sealed class TaskDetailWindow : Window
         close.Click += (_, _) => Leave();
         var delete = Ui.QuietButton(Labelled(0xE74D, "Delete"), Delete, "Delete this task and its subtasks").Id("TaskDelete").Named("Delete");
         delete.Focusable = true;
+        deleteButton = delete;
+        // An issue's card is not deleted: the issue is closed instead. Only
+        // once the issue has gone from GitHub can its card be taken off.
+        removeCard = Ui.QuietButton(Labelled(0xE74D, "Remove Card"), RemoveCard, "Take this card off the board: its issue is no longer on GitHub")
+            .Id("TaskRemoveCard").Named("Remove Card");
+        removeCard.Focusable = true;
+        removeCard.Visibility = Visibility.Collapsed;
 
         var header = new DockPanel { Margin = new Thickness(12, 10, 12, 10), LastChildFill = true };
         DockPanel.SetDock(back, Dock.Left);
         DockPanel.SetDock(close, Dock.Right);
         DockPanel.SetDock(delete, Dock.Right);
+        DockPanel.SetDock(removeCard, Dock.Right);
         header.Children.Add(back);
         header.Children.Add(close);
         header.Children.Add(delete);
+        header.Children.Add(removeCard);
         header.Children.Add(path);
 
         // The task itself.
-        done = new SmallCheck("Done", completed => detail.SetCompleted(completed)) { Margin = new Thickness(0, 9, 10, 0) };
+        done = new SmallCheck("Done", SetCompleted) { Margin = new Thickness(0, 9, 10, 0) };
         done.Id("TaskDone");
-        title = new StoredBox("Task", "TaskTitle", text => detail.SetTitle(text), quiet: true);
+        title = new StoredBox("Task", "TaskTitle", SetTitle, quiet: true);
         title.Box.FontSize = 20;
         title.Box.FontWeight = FontWeights.Bold;
         title.Box.TextWrapping = TextWrapping.Wrap;
@@ -189,10 +213,11 @@ internal sealed class TaskDetailWindow : Window
 
         var fields = new StackPanel { Margin = new Thickness(20, 16, 20, 24) };
         fields.Children.Add(heading);
+        fields.Children.Add(publicFields);
         fields.Children.Add(Section("Notes"));
         fields.Children.Add(notes);
         fields.Children.Add(grid);
-        fields.Children.Add(Section("Labels"));
+        fields.Children.Add(labelsSection);
         labels.Children.Add(newLabel);
         fields.Children.Add(labels);
         fields.Children.Add(Section("Reminders"));
@@ -202,7 +227,7 @@ internal sealed class TaskDetailWindow : Window
         fields.Children.Add(Section("Subtasks"));
         fields.Children.Add(subtasks);
         fields.Children.Add(newSubtask);
-        fields.Children.Add(Section("Comments"));
+        fields.Children.Add(commentsSection);
         fields.Children.Add(comments);
         fields.Children.Add(newComment);
 
@@ -234,12 +259,85 @@ internal sealed class TaskDetailWindow : Window
 
         shownVersion = model.BoardVersion(todoListId);
         if (detail.Reload()) Draw();
+
+        // While a card's window is open GitHub is looked at as if the board
+        // were showing, and the card's comments are fetched.
+        model.GitHub.Changed += OnGitHubChanged;
+        if (CardOf(detail.RootTaskId) is not null)
+        {
+            watching = detail.RootTaskId;
+            model.GitHub.CardWindowOpened(watching);
+        }
     }
 
     private void Dispose()
     {
         model.Changed -= OnModelChanged;
+        model.GitHub.Changed -= OnGitHubChanged;
+        if (watching is { } watched)
+        {
+            watching = null;
+            model.GitHub.CardWindowClosed(watched);
+        }
         registration.Dispose();
+    }
+
+    // An issue's card
+
+    /// <summary>What ties a task to an issue, if it is an issue's card on the GitHub board.</summary>
+    private GithubCard? CardOf(string taskId)
+    {
+        try { return model.Store.GithubCard(taskId); }
+        catch (UniffiException) { return null; }
+    }
+
+    /// <summary>A move is waiting on GitHub, or has been answered: the card says so.</summary>
+    private void OnGitHubChanged()
+    {
+        if (card is not null && !closing) Draw();
+    }
+
+    /// <summary>
+    /// Ticking an issue's card closes the issue as completed, and unticking
+    /// reopens it. Any other task is ticked as it always was.
+    /// </summary>
+    private void SetCompleted(bool completed)
+    {
+        if (card is null || detail.Task is not { } task)
+        {
+            detail.SetCompleted(completed);
+            return;
+        }
+        _ = model.GitHub.MoveAsync(task.Id, completed ? GithubColumn.Done : GithubColumn.Backlog);
+        // Until GitHub has answered, the box shows what the library has.
+        Draw();
+    }
+
+    /// <summary>
+    /// An issue's title is GitHub's to change. Refused, the field goes back
+    /// to what GitHub has.
+    /// </summary>
+    private void SetTitle(string text)
+    {
+        if (card is null || detail.Task is not { } task)
+        {
+            detail.SetTitle(text);
+            return;
+        }
+        if (text.Trim() == task.Title) return;
+        _ = Send();
+
+        async System.Threading.Tasks.Task Send()
+        {
+            if (!await model.GitHub.SetTitleAsync(task.Id, text) && shownTaskId == task.Id && !closing) title.Show(task.Title);
+        }
+    }
+
+    private void RemoveCard()
+    {
+        if (detail.Task is not { } task || card is not { Gone: true }) return;
+        model.GitHub.RemoveCard(task.Id);
+        Leave();
     }
 
     /// <summary>Close, unless that is already under way: saving on the way out can bring news of a change.</summary>
@@ -385,7 +483,28 @@ internal sealed class TaskDetailWindow : Window
             }
             due.Show(task.DueDate);
             deadline.Show(task.Deadline);
-            makeCard.Visibility = moveLabel.Visibility = detail.CanMakeCard ? Visibility.Visible : Visibility.Collapsed;
+            // On the GitHub board a subtask stays a subtask, and a card is an issue.
+            var onGitHubBoard = model.Library.Note(detail.TodoListId)?.Kind == NoteKind.GithubBoard;
+            makeCard.Visibility = moveLabel.Visibility = detail.CanMakeCard && !onGitHubBoard ? Visibility.Visible : Visibility.Collapsed;
+
+            card = onGitHubBoard ? CardOf(task.Id) : null;
+            var isCard = card is not null;
+            publicFields.Visibility = isCard ? Visibility.Visible : Visibility.Collapsed;
+            labelsSection.Visibility = labels.Visibility = isCard ? Visibility.Collapsed : Visibility.Visible;
+            commentsSection.Visibility = comments.Visibility = newComment.Visibility = isCard ? Visibility.Collapsed : Visibility.Visible;
+            deleteButton.Visibility = isCard ? Visibility.Collapsed : Visibility.Visible;
+            removeCard.Visibility = card is { Gone: true } ? Visibility.Visible : Visibility.Collapsed;
+            // A card whose issue has gone, or whose move GitHub has not answered, is not ticked or renamed.
+            var settled = card is null || (!card.Gone && !model.GitHub.Pending.ContainsKey(task.Id));
+            done.IsEnabled = settled;
+            title.Box.IsEnabled = card?.Gone != true;
+            if (card is { } tie)
+            {
+                GithubComment[] issueComments;
+                try { issueComments = model.Store.GithubComments(task.Id); }
+                catch (UniffiException) { issueComments = []; }
+                publicFields.Update(task, tie, detail.Columns, issueComments);
+            }
 
             DrawLabels(task);
             DrawReminders(task);

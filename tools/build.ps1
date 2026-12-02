@@ -387,6 +387,16 @@ function New-Package {
     # is how a build made any other way than this stays out of it.
     $settings = [ordered]@{ feed = $config.feed; key = $config.key }
     [System.IO.File]::WriteAllText((Join-Path $stage 'Heracles.update.json'), (($settings | ConvertTo-Json) + "`n"), [System.Text.Encoding]::ASCII)
+    # The app Heracles is registered as on GitHub, for the GitHub board:
+    # its Client ID and its name there, both public. A copy without this
+    # file says it cannot connect to GitHub, and a release must not be one.
+    $githubPath = Join-Path $PSScriptRoot 'github-config.json'
+    $github = [System.IO.File]::ReadAllText($githubPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    foreach ($field in 'clientId', 'slug') {
+        if (-not $github.PSObject.Properties[$field] -or -not "$($github.$field)".Trim()) { throw "tools\github-config.json has no $field. The GitHub board could not connect." }
+    }
+    $registered = [ordered]@{ clientId = "$($github.clientId)".Trim(); slug = "$($github.slug)".Trim() }
+    [System.IO.File]::WriteAllText((Join-Path $stage 'Heracles.github.json'), (($registered | ConvertTo-Json) + "`n"), [System.Text.Encoding]::ASCII)
     $packed = Get-PeArchitecture (Join-Path $stage 'heracles_core.dll')
     if ($packed -ne $Arch) { throw "the package for $Arch holds a core DLL for $packed. Run: tools\build.ps1 core -Arch $Arch, then package again." }
     # What is built here must not tell the recipient where it was built.

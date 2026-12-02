@@ -10,6 +10,7 @@ pub mod changes;
 pub mod doc;
 pub mod error;
 mod ffi;
+pub mod github;
 mod legacy;
 pub mod model;
 pub mod store;
@@ -17,6 +18,7 @@ mod transfer;
 
 pub use changes::{Change, ChangeObserver};
 pub use error::{CoreError, Result};
+pub use github::*;
 pub use model::*;
 pub use store::Store;
 pub use transfer::html_to_document;

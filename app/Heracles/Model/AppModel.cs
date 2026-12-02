@@ -59,6 +59,36 @@ internal sealed partial class AppModel : IDisposable
         this.post = post;
         Library = new Library(store.ListNotes());
         subscription = store.Subscribe(new FeedObserver(this));
+        GitHub = new Heracles.GitHub.GitHubModel(store)
+        {
+            // A change the person made that GitHub did not take is said the
+            // way any failed action is.
+            Tell = message => LastError = message,
+        };
+    }
+
+    /// <summary>
+    /// The app's dealings with GitHub. It talks to nobody until the app
+    /// starts it: a model made in a test never reaches GitHub.
+    /// </summary>
+    public Heracles.GitHub.GitHubModel GitHub { get; }
+
+    /// <summary>
+    /// Let this run talk to GitHub, or say why it does not. Called once, at
+    /// start, with what <see cref="Heracles.GitHub.GitHubPolicy"/> decided.
+    /// </summary>
+    /// <param name="open">Opens an address in the person's browser: GitHub's own pages are never shown inside the app.</param>
+    /// <param name="copy">Puts text on the clipboard.</param>
+    public void StartGitHub(Heracles.GitHub.GitHubPolicy policy, Action<Uri> open, Action<string> copy)
+    {
+        if (policy.App is not { } app)
+        {
+            GitHub.Explain(policy.WhyOff ?? "This run does not connect to GitHub.");
+            return;
+        }
+        GitHub.Open = open;
+        GitHub.Copy = copy;
+        GitHub.Start(app, new Heracles.GitHub.HttpGitHubTransport(), new Heracles.GitHub.CredentialTokenStore(policy.CredentialName));
     }
 
     public void Dispose()

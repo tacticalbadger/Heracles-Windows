@@ -244,10 +244,12 @@ fn inline(nodes: &[Node]) -> String {
                 (false, false) => "",
             };
             let strike = if has("strike") { "~~" } else { "" };
+            // Markdown has no underline. The tag is read back on import.
+            let (under, end_under) = if has("underline") { ("<u>", "</u>") } else { ("", "") };
             if core.is_empty() {
                 text.clone()
             } else {
-                format!("{lead}{strike}{emphasis}{}{emphasis}{strike}{trail}", escape(core))
+                format!("{lead}{under}{strike}{emphasis}{}{emphasis}{strike}{end_under}{trail}", escape(core))
             }
         };
 

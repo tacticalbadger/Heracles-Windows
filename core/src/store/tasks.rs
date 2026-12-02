@@ -1,5 +1,6 @@
 //! Todo lists: board columns, tasks with nested subtasks, and comments.
 
+use super::github::{is_board, is_board_column, is_card};
 use super::notes::require_note;
 use super::{Store, new_id, now, query_ids, query_optional};
 use crate::error::{CoreError, Result};
@@ -58,7 +59,7 @@ pub(crate) fn string_list(json: &str) -> Vec<String> {
     values.into_iter().filter_map(|value| value.as_str().map(String::from)).collect()
 }
 
-fn to_json(list: &[String]) -> String {
+pub(super) fn to_json(list: &[String]) -> String {
     serde_json::to_string(list).expect("a list of strings always serializes")
 }
 
@@ -69,6 +70,19 @@ fn require_todo_list(connection: &Connection, id: &str) -> Result<Note> {
     }
     Ok(note)
 }
+
+/// The to-do list, or the GitHub board, that tasks belong to.
+fn require_board(connection: &Connection, id: &str) -> Result<Note> {
+    let note = require_note(connection, id)?;
+    if !matches!(note.kind, NoteKind::TodoList | NoteKind::GithubBoard) {
+        return Err(CoreError::invalid(format!("note `{id}` is not a todo list")));
+    }
+    Ok(note)
+}
+
+/// The GitHub board's columns are GitHub's statuses, and New. They are not
+/// the person's to change.
+const FIXED_COLUMNS: &str = "the GitHub board's columns are GitHub's statuses, and cannot be changed";
 
 fn require_column(connection: &Connection, id: &str) -> Result<TaskColumn> {
     let sql = format!("SELECT {COLUMN_COLUMNS} FROM task_columns WHERE id = ?1");
@@ -126,7 +140,7 @@ fn list_columns(connection: &Connection, todo_list_id: &str) -> Result<Vec<TaskC
 }
 
 /// Add a column at the right-hand end and return its id.
-fn insert_column(connection: &Connection, todo_list_id: &str, name: &str) -> Result<String> {
+pub(super) fn insert_column(connection: &Connection, todo_list_id: &str, name: &str) -> Result<String> {
     let id = new_id();
     connection.execute(
         "INSERT INTO task_columns (id, todo_list_id, name, position, created_at, updated_at)
@@ -205,7 +219,7 @@ pub(crate) fn copy_board(connection: &Connection, from: &str, to: &str) -> Resul
 }
 
 /// Number a group of siblings 0, 1, 2, … in the given order.
-fn renumber(connection: &Connection, table: &str, order: &[String]) -> Result<()> {
+pub(super) fn renumber(connection: &Connection, table: &str, order: &[String]) -> Result<()> {
     let sql = format!("UPDATE {table} SET position = ?2 WHERE id = ?1");
     let mut statement = connection.prepare(&sql)?;
     for (position, id) in order.iter().enumerate() {
@@ -236,6 +250,9 @@ impl Store {
     pub fn rename_column(&self, id: &str, name: &str) -> Result<TaskColumn> {
         self.write(|tx, changes| {
             let column = require_column(tx, id)?;
+            if is_board_column(tx, id)? {
+                return Err(CoreError::invalid(FIXED_COLUMNS));
+            }
             let name = name.trim();
             if name.is_empty() {
                 return Ok(column);
@@ -251,6 +268,9 @@ impl Store {
     pub fn delete_column(&self, id: &str) -> Result<String> {
         self.write(|tx, changes| {
             let column = require_column(tx, id)?;
+            if is_board_column(tx, id)? {
+                return Err(CoreError::invalid(FIXED_COLUMNS));
+            }
             let list = &column.todo_list_id;
             let other = "SELECT id FROM task_columns WHERE todo_list_id = ?1 AND id <> ?2
                          ORDER BY position, created_at LIMIT 1";
@@ -290,6 +310,9 @@ impl Store {
     /// `ordered_ids` keep their relative order after the listed ones.
     pub fn reorder_columns(&self, todo_list_id: &str, ordered_ids: &[String]) -> Result<Vec<TaskColumn>> {
         self.write(|tx, changes| {
+            if is_board(tx, todo_list_id)? {
+                return Err(CoreError::invalid(FIXED_COLUMNS));
+            }
             let current = query_ids(
                 tx,
                 "SELECT id FROM task_columns WHERE todo_list_id = ?1 ORDER BY position, created_at",
@@ -331,7 +354,13 @@ impl Store {
     /// parent's subtasks.
     pub fn create_task(&self, new: NewTask) -> Result<Task> {
         self.write(|tx, changes| {
-            let list = require_todo_list(tx, &new.todo_list_id)?.id;
+            let board = require_board(tx, &new.todo_list_id)?;
+            // On the GitHub board a card is an issue, and comes from
+            // GitHub. A subtask is Heracles' own there as anywhere.
+            if board.kind == NoteKind::GithubBoard && new.parent_task_id.is_none() {
+                return Err(CoreError::invalid("a card on the GitHub board is an issue, and is filed on GitHub"));
+            }
+            let list = board.id;
             let priority = check_priority(new.priority.unwrap_or(4))?;
             let (parent_id, column_id) = match (new.parent_task_id, new.column_id) {
                 (Some(parent_id), _) => {
@@ -374,6 +403,9 @@ impl Store {
     pub fn delete_task(&self, id: &str) -> Result<Vec<String>> {
         self.write(|tx, changes| {
             let task = require_task(tx, id)?;
+            if is_card(tx, id)? {
+                return Err(CoreError::invalid("an issue's card is not deleted: its issue is closed instead"));
+            }
             let deleted = query_ids(
                 tx,
                 "WITH RECURSIVE subtree(id) AS (
@@ -416,6 +448,9 @@ impl Store {
     pub fn create_comment(&self, task_id: &str, body: &str) -> Result<TaskComment> {
         self.write(|tx, changes| {
             let task = require_task(tx, task_id)?;
+            if is_card(tx, task_id)? {
+                return Err(CoreError::invalid("the comments on an issue are GitHub's, and are added there"));
+            }
             let id = new_id();
             tx.execute(
                 "INSERT INTO task_comments (id, task_id, body, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)",
@@ -478,6 +513,13 @@ impl Store {
     pub fn update_task(&self, id: &str, patch: TaskPatch) -> Result<Task> {
         self.write(|tx, changes| {
             let task = require_task(tx, id)?;
+            // What is public on an issue's card is changed on GitHub, and
+            // recorded from GitHub's answer. The rest is the person's own.
+            if (patch.title.is_some() || patch.labels.is_some() || patch.completed.is_some()) && is_card(tx, id)? {
+                return Err(CoreError::invalid(
+                    "an issue's title, its labels and whether it is closed are changed on GitHub",
+                ));
+            }
             let optional = |value: Option<String>| value.map_or(SqlValue::Null, SqlValue::Text);
 
             let mut fields: Vec<(&str, SqlValue)> = Vec::new();
@@ -538,6 +580,21 @@ impl Store {
         self.write(|tx, changes| {
             let task = require_task(tx, id)?;
             let list = &task.todo_list_id;
+            if is_board(tx, list)? {
+                let allowed = match (is_card(tx, id)?, parent_task_id, column_id) {
+                    // A card's column is GitHub's word, asked through the
+                    // board. Its place within the column is the person's.
+                    (true, None, Some(column)) => task.column_id.as_deref() == Some(column),
+                    (true, _, _) => false,
+                    // A subtask is not an issue, and stays a subtask.
+                    (false, parent, _) => parent.is_some(),
+                };
+                if !allowed {
+                    return Err(CoreError::invalid(
+                        "on the GitHub board a card changes column by asking GitHub, and a subtask stays a subtask",
+                    ));
+                }
+            }
             let (parent_id, column_id) = match (parent_task_id, column_id) {
                 (Some(parent_id), _) => {
                     same_board("parent task", &require_task(tx, parent_id)?.todo_list_id, list)?;

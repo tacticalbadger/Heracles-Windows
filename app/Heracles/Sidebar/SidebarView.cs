@@ -23,6 +23,9 @@ internal sealed class SidebarView : DockPanel
     private readonly Dictionary<string, ListBoxItem> items = [];
     private IReadOnlyList<SidebarRow>? shownRows;
     private bool refreshing;
+    private readonly DropMark mark = new();
+    private (SidebarRow Row, Point At)? pressed;
+    private readonly System.Diagnostics.Stopwatch sinceScroll = System.Diagnostics.Stopwatch.StartNew();
 
     public SidebarView(AppModel model, Workspace workspace)
     {
@@ -35,6 +38,7 @@ internal sealed class SidebarView : DockPanel
         newMenu.Items.Add(Ui.Item("Page", () => workspace.CreateNote(NoteKind.Page)));
         newMenu.Items.Add(Ui.Item("Section", () => workspace.CreateNote(NoteKind.Section)));
         newMenu.Items.Add(Ui.Item("To-Do List", () => workspace.CreateNote(NoteKind.TodoList)));
+        newMenu.Items.Add(Ui.Item("GitHub Issues", workspace.OpenGitHubBoard));
         newMenu.Items.Add(new Separator());
         newMenu.Items.Add(Ui.Item("Notebook", () => workspace.CreateNote(NoteKind.Notebook)));
         newButton.Click += (_, _) => newMenu.IsOpen = true;
@@ -63,7 +67,17 @@ internal sealed class SidebarView : DockPanel
         list = new ListBox { BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent }.Id("Sidebar").Named("Notes");
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         list.SelectionChanged += OnSelectionChanged;
-        Children.Add(list);
+        // Notes and notebooks are arranged by dragging them: see "Dragging".
+        list.AllowDrop = true;
+        list.DragEnter += OnDragOver;
+        list.DragOver += OnDragOver;
+        list.DragLeave += (_, _) => mark.Clear();
+        list.Drop += OnDrop;
+        // Where a drop would go is drawn over the list, which stays as it is.
+        var body = new Grid();
+        body.Children.Add(list);
+        body.Children.Add(mark);
+        Children.Add(body);
 
         Refresh();
     }
@@ -193,7 +207,135 @@ internal sealed class SidebarView : DockPanel
                 if (item.IsSelected && Ui.ControlIsDown) workspace.Open(rowNote.Id, SplitTarget.Right);
             };
         }
+        if (SidebarDrop.Dragged(row) is { } carried)
+        {
+            // Picked up once the pointer has moved a little with the button
+            // down: a click stays a click.
+            item.PreviewMouseLeftButtonDown += (_, e) => pressed = (row, e.GetPosition(list));
+            item.PreviewMouseLeftButtonUp += (_, _) => pressed = null;
+            item.PreviewMouseMove += (_, e) =>
+            {
+                if (e.LeftButton != MouseButtonState.Pressed || pressed is not { } down || !ReferenceEquals(down.Row, row)) return;
+                var moved = e.GetPosition(list) - down.At;
+                if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance
+                    && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance)
+                {
+                    return;
+                }
+                pressed = null;
+                // Under a name of its own, not as text: a text box takes any text dropped on it.
+                DragDrop.DoDragDrop(item, new DataObject(SidebarDrop.Format, carried.Id), DragDropEffects.Move);
+                mark.Clear();
+            };
+        }
         return item;
+    }
+
+    // Dragging: a note or a notebook is let go where it should be. Where
+    // that is, is SidebarDrop's to say.
+
+    /// <summary>The row and the part of it under a point of the list, or null where there is no row.</summary>
+    private (int Index, DropZone Zone)? RowAt(Point point)
+    {
+        if (shownRows is not { Count: > 0 } rows || IsSearching) return null;
+        DependencyObject? hit = list.InputHitTest(point) as DependencyObject;
+        while (hit is not null and not ListBoxItem)
+        {
+            hit = hit is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(hit) : LogicalTreeHelper.GetParent(hit);
+        }
+        if (hit is ListBoxItem item && list.Items.IndexOf(item) is >= 0 and var index && index < rows.Count)
+        {
+            var y = list.TranslatePoint(point, item).Y;
+            return (index, SidebarDrop.ZoneAt(y, item.ActualHeight, rows[index].Note?.Kind.HoldsNotes() == true));
+        }
+        // Below the last row: after it.
+        return items.TryGetValue(rows[^1].Key, out var last) && point.Y > last.TranslatePoint(new Point(0, last.ActualHeight), list).Y
+            ? (rows.Count - 1, DropZone.Below)
+            : null;
+    }
+
+    private static string? Carried(IDataObject data) => data.GetDataPresent(SidebarDrop.Format) ? data.GetData(SidebarDrop.Format) as string : null;
+
+    /// <summary>Where a note would land, let go on a part of a row. Null when it may not go there.</summary>
+    internal SidebarLanding? LandingFor(string noteId, string rowKey, DropZone zone)
+    {
+        if (IsSearching || shownRows is not { } rows || model.Library.Note(noteId) is not { } dragged) return null;
+        for (var index = 0; index < rows.Count; index++)
+        {
+            if (rows[index].Key == rowKey) return SidebarDrop.Landing(dragged, rows, index, zone, model.Library);
+        }
+        return null;
+    }
+
+    /// <summary>Put a note where a landing says. A row it went into opens to show it.</summary>
+    internal void Land(string noteId, SidebarLanding landing)
+    {
+        model.Move(noteId, landing.ParentId, landing.BeforeId);
+        if (landing.OnKey is not null && landing.ParentId is { } opened) collapsed.Remove(opened);
+        Refresh();
+    }
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        if (Carried(e.Data) is not { } noteId) return;
+        e.Handled = true;
+        e.Effects = DragDropEffects.None;
+        var point = e.GetPosition(list);
+        var landing = RowAt(point) is { } at && shownRows is { } rows ? LandingFor(noteId, rows[at.Index].Key, at.Zone) : null;
+        Show(landing);
+        if (landing is not null) e.Effects = DragDropEffects.Move;
+
+        // Held near the top or the bottom, the list moves to bring more of itself in reach.
+        if (Scroller(list) is { } scroll && sinceScroll.ElapsedMilliseconds > 90)
+        {
+            var step = point.Y < 22 ? -1 : point.Y > list.ActualHeight - 22 ? 1 : 0;
+            if (step != 0)
+            {
+                scroll.ScrollToVerticalOffset(scroll.VerticalOffset + step);
+                sinceScroll.Restart();
+            }
+        }
+    }
+
+    private void OnDrop(object sender, DragEventArgs e)
+    {
+        mark.Clear();
+        if (Carried(e.Data) is not { } noteId) return;
+        e.Handled = true;
+        if (RowAt(e.GetPosition(list)) is { } at && shownRows is { } rows && LandingFor(noteId, rows[at.Index].Key, at.Zone) is { } landing)
+        {
+            Land(noteId, landing);
+        }
+    }
+
+    /// <summary>Draw where a drop would go: around the row it goes into, or as a line between two rows.</summary>
+    private void Show(SidebarLanding? landing)
+    {
+        if (landing is null || shownRows is not { } rows)
+        {
+            mark.Clear();
+            return;
+        }
+        if (landing.OnKey is { } on && items.TryGetValue(on, out var into))
+        {
+            mark.Around(into.TransformToVisual(mark).TransformBounds(new Rect(into.RenderSize)));
+            return;
+        }
+        if (landing.LineAt < 0 || rows.Count == 0)
+        {
+            mark.Clear();
+            return;
+        }
+        var indent = 12 + Math.Max(0, landing.LineDepth - 1) * 14;
+        if (landing.LineAt < rows.Count && items.TryGetValue(rows[landing.LineAt].Key, out var below))
+        {
+            mark.Line(below.TransformToVisual(mark).Transform(new Point(0, 0)).Y, indent);
+        }
+        else if (items.TryGetValue(rows[^1].Key, out var last))
+        {
+            mark.Line(last.TransformToVisual(mark).Transform(new Point(0, last.ActualHeight)).Y, indent);
+        }
+        else mark.Clear();
     }
 
     /// <summary>An icon and a name on one line, indented by depth, with an expand toggle if there is one.</summary>
@@ -270,17 +412,21 @@ internal sealed class SidebarView : DockPanel
             menu.Items.Add(Ui.Item("Empty Trash", () => model.EmptyTrash()));
             return menu;
         }
-        if (note.Kind != NoteKind.TodoList)
+        if (note.Kind is not (NoteKind.TodoList or NoteKind.GithubBoard))
         {
             menu.Items.Add(Ui.Item("New Page Inside", () => Create(NoteKind.Page, note)));
             menu.Items.Add(Ui.Item("New To-Do List Inside", () => Create(NoteKind.TodoList, note)));
             menu.Items.Add(new Separator());
         }
         menu.Items.Add(Ui.Item("Rename…", () => Rename(note)));
-        menu.Items.Add(Ui.Item("Duplicate", () =>
+        // A copy of the GitHub board would hold cards with no issue behind them.
+        if (note.Kind != NoteKind.GithubBoard)
         {
-            if (model.Duplicate(note.Id) is { } copy) workspace.Open(copy.Id);
-        }));
+            menu.Items.Add(Ui.Item("Duplicate", () =>
+            {
+                if (model.Duplicate(note.Id) is { } copy) workspace.Open(copy.Id);
+            }));
+        }
         menu.Items.Add(Ui.Item(note.Favorited ? "Remove from Favorites" : "Add to Favorites", () => model.SetFavorited(note.Id, !note.Favorited)));
         menu.Items.Add(Ui.Item("Copy Link", () => Clipboard.SetText(new AppLink(note.Id, null).Url)));
         var move = new MenuItem { Header = "Move to Notebook" };
@@ -296,4 +442,61 @@ internal sealed class SidebarView : DockPanel
     }
 
     public void FocusSearch() => Keyboard.Focus(search);
+}
+
+/// <summary>
+/// Where a dragged note would go, drawn over the sidebar's list: a frame
+/// around the row it goes into, or a line between two rows. Clicks and
+/// drags pass through it.
+/// </summary>
+internal sealed class DropMark : FrameworkElement
+{
+    private Rect? around;
+    private (double Y, double Indent)? line;
+
+    public DropMark()
+    {
+        IsHitTestVisible = false;
+    }
+
+    /// <summary>What is drawn now, in words: for a check that cannot see the screen.</summary>
+    public string Shown => around is not null ? "around a row" : line is not null ? "a line" : "nothing";
+
+    public void Around(Rect row)
+    {
+        around = row;
+        line = null;
+        InvalidateVisual();
+    }
+
+    public void Line(double y, double indent)
+    {
+        line = (y, indent);
+        around = null;
+        InvalidateVisual();
+    }
+
+    public void Clear()
+    {
+        if (around is null && line is null) return;
+        around = null;
+        line = null;
+        InvalidateVisual();
+    }
+
+    protected override void OnRender(System.Windows.Media.DrawingContext drawing)
+    {
+        var ink = new System.Windows.Media.Pen(Ui.Accent(0.9), 2);
+        if (around is { } row)
+        {
+            var frame = new Rect(row.Left + 3, row.Top + 1, Math.Max(row.Width - 6, 0), Math.Max(row.Height - 2, 0));
+            drawing.DrawRoundedRectangle(Ui.Accent(0.12), ink, frame, 5, 5);
+        }
+        else if (line is { } at)
+        {
+            var y = Math.Clamp(at.Y, 1, Math.Max(RenderSize.Height - 1, 1));
+            drawing.DrawLine(ink, new Point(at.Indent, y), new Point(Math.Max(RenderSize.Width - 8, at.Indent), y));
+            drawing.DrawEllipse(Ui.Accent(0.9), null, new Point(at.Indent, y), 3, 3);
+        }
+    }
 }

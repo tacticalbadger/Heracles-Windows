@@ -138,6 +138,25 @@ public sealed class RichTextTests
     }
 
     [Fact]
+    public void UnderlineIsAMarkLikeTheOthers()
+    {
+        // Read, and written after strike, as the core writes it.
+        var stored = Items("""[{"type":"text","text":"x","marks":[{"type":"strike"},{"type":"underline"}]}]""");
+        var text = RichText.FromInline(stored);
+        Assert.True(text.Has(TextMark.Underline, 0, 1));
+        Assert.True(text.Has(TextMark.Strike, 0, 1));
+        Assert.False(text.Has(TextMark.Bold, 0, 1));
+        Assert.Equal(stored, text.InlineJson);
+        // Switched on and off without touching the other marks.
+        var style = new TextStyle(Bold: true).With(TextMark.Underline, true);
+        Assert.True(style.Underline && style.Bold && !style.Strike);
+        Assert.True(style.Has(TextMark.Underline));
+        Assert.False(style.With(TextMark.Underline, false).Underline);
+        Assert.Equal(new TextStyle(Underline: true), TextStyle.Plain.With(TextMark.Underline, true));
+        Assert.NotEqual(TextStyle.Plain, new TextStyle(Underline: true));
+    }
+
+    [Fact]
     public void KeepsMarksAndInlineNodesItDoesNotKnow()
     {
         var stored = Items(

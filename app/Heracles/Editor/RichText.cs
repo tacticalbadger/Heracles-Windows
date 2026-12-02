@@ -23,6 +23,7 @@ internal enum TextMark
     Bold,
     Italic,
     Strike,
+    Underline,
     Code,
 }
 
@@ -35,6 +36,8 @@ internal sealed record TextStyle
 
     public bool Strike { get; init; }
 
+    public bool Underline { get; init; }
+
     public bool Code { get; init; }
 
     public TextLink? Link { get; init; }
@@ -44,11 +47,14 @@ internal sealed record TextStyle
 
     public static TextStyle Plain { get; } = new();
 
-    public TextStyle(bool Bold = false, bool Italic = false, bool Strike = false, bool Code = false, TextLink? Link = null, JsonValue? Other = null)
+    public TextStyle(
+        bool Bold = false, bool Italic = false, bool Strike = false, bool Code = false, TextLink? Link = null, JsonValue? Other = null,
+        bool Underline = false)
     {
         this.Bold = Bold;
         this.Italic = Italic;
         this.Strike = Strike;
+        this.Underline = Underline;
         this.Code = Code;
         this.Link = Link;
         this.Other = Other ?? JsonValue.EmptyArray;
@@ -59,6 +65,7 @@ internal sealed record TextStyle
         TextMark.Bold => Bold,
         TextMark.Italic => Italic,
         TextMark.Strike => Strike,
+        TextMark.Underline => Underline,
         _ => Code,
     };
 
@@ -67,6 +74,7 @@ internal sealed record TextStyle
         TextMark.Bold => this with { Bold = on },
         TextMark.Italic => this with { Italic = on },
         TextMark.Strike => this with { Strike = on },
+        TextMark.Underline => this with { Underline = on },
         _ => this with { Code = on },
     };
 
@@ -84,6 +92,9 @@ internal sealed record TextStyle
                     break;
                 case "italic":
                     style = style with { Italic = true };
+                    break;
+                case "underline":
+                    style = style with { Underline = true };
                     break;
                 case "strike":
                     style = style with { Strike = true };
@@ -127,6 +138,7 @@ internal sealed record TextStyle
             if (Code) marks.Add(Mark("code"));
             if (Italic) marks.Add(Mark("italic"));
             if (Strike) marks.Add(Mark("strike"));
+            if (Underline) marks.Add(Mark("underline"));
             marks.AddRange(Other.ArrayValue ?? []);
             return marks;
         }

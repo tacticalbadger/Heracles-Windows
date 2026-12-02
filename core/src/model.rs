@@ -7,6 +7,10 @@ pub enum NoteKind {
     Section,
     Page,
     TodoList,
+    /// The library's GitHub board: issues as cards. There is at most one.
+    /// It is stored as the to-do list it is underneath, and told apart by
+    /// its row in `github_board`.
+    GithubBoard,
 }
 
 impl NoteKind {
@@ -17,6 +21,8 @@ impl NoteKind {
             NoteKind::Section => "section",
             NoteKind::Page => "page",
             NoteKind::TodoList => "todolist",
+            // What makes it the GitHub board is kept beside the note.
+            NoteKind::GithubBoard => "todolist",
         }
     }
 
@@ -27,6 +33,9 @@ impl NoteKind {
             "notebook" => NoteKind::Notebook,
             "section" => NoteKind::Section,
             "todolist" => NoteKind::TodoList,
+            // Never stored: what a note is reported as when it is the
+            // GitHub board. See `store/notes.rs`.
+            "githubboard" => NoteKind::GithubBoard,
             _ => NoteKind::Page,
         }
     }
@@ -37,6 +46,7 @@ impl NoteKind {
             NoteKind::Section => "New section",
             NoteKind::Page => "Untitled",
             NoteKind::TodoList => "New todo list",
+            NoteKind::GithubBoard => "GitHub Issues",
         }
     }
 }

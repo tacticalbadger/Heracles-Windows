@@ -20,12 +20,13 @@ The native app is a preview. Builds are published on the [releases page](https:/
 
 ## Features
 
-- **Notebooks, sections and pages** in a sidebar, nested as deep as you like, with favorites, archive and trash. Trashing, restoring and deleting apply to a page and everything under it.
+- **Notebooks, sections and pages** in a sidebar, nested as deep as you like, with favorites, archive and trash. Trashing, restoring and deleting apply to a page and everything under it. The sidebar is arranged by dragging: a note between two rows or onto the row it should go inside, a notebook by its heading among the notebooks.
 - **Panes and tabs.** Split a window right or down, drag the dividers, and drag tabs between panes. Each window remembers its layout, and any number of windows can be open on the same library.
-- **Block editor.** Headings, lists, task lists, quotes, callouts, toggles, code blocks, images and column layouts, with the editor's own undo.
-- **Markdown as you type**, a slash menu of blocks, and a Format menu with the usual shortcuts.
+- **Block editor.** Headings, lists, task lists, quotes, callouts, toggles, headings that fold what is under them, code blocks, images and column layouts, with the editor's own undo.
+- **Markdown as you type**, a slash menu of blocks that finds a block by the other words for it as well ("fold", "line", "checkbox"), and a Format menu with the usual shortcuts, underline among them.
 - **Blocks you can pick up.** Each block has a handle to drag it, make columns with it, duplicate it, turn it into another kind of block, or copy a link to it. Whole blocks can be selected, copied and moved together.
 - **Kanban boards.** A todo list is a board with your own columns, which you can rename and reorder. Cards carry notes, priority, a due date, a deadline, labels, a location, reminders, comments and subtasks nested to any depth.
+- **GitHub issues as a board.** Connect a GitHub account and the issues of the repositories you choose become cards on one board, in GitHub's own statuses. Moving a card sets the status on GitHub, and what a card has besides stays on your PC. See [GitHub](#github).
 - **Reminders** arrive as Windows notifications, whether or not the app is open. Clicking one opens its list.
 - **Search** across every note's title and text.
 - **Quick Open** (Ctrl+K) to jump to a note by name.
@@ -33,6 +34,38 @@ The native app is a preview. Builds are published on the [releases page](https:/
 - **Links between notes.** `heracles://` links open a note, or scroll to one block of it.
 
 Not there yet, here or on the Mac: syntax colouring in code blocks, find within a note, selecting text across blocks, resizing an image, and export to HTML.
+
+## GitHub
+
+**File ▸ GitHub Issues** opens the board. There is one to a library.
+
+Connecting takes two steps, both on GitHub's own pages in your browser:
+
+1. **Sign in.** Heracles shows a code, and you type it at github.com. Type a code only if you asked for it in Heracles.
+2. **Choose repositories.** You install the app Heracles is registered as, [Heracles Notes](https://github.com/apps/heracles-notes), on your account or an organization, and pick which repositories it may see. It is the same registered app the Mac's Heracles uses.
+
+Then:
+
+- Every issue is a card. An issue first seen lands in **New**, unless GitHub already has it at Todo or further, in which case it goes straight there. The other columns are GitHub's statuses.
+- Moving a card sets the issue's status. **Done**, **Not planned** and **Duplicate** close it with that reason, and moving it back reopens it. A status changed on GitHub moves the card the next time Heracles looks: when the board opens, every five minutes while it shows, and from its button.
+- Issue statuses are a preview on GitHub's side. In a repository without them the three closed columns work the same, and the open ones are kept in Heracles only.
+- Title, description, labels and comments are the issue's. A description is typed as a draft and goes to GitHub when you press **Send to GitHub**. Notes, subtasks, priority, dates, a location and reminders are yours, and stay on your PC.
+- What Heracles does on GitHub shows there as you, with the app's badge beside your picture.
+- Nothing that happens on GitHub deletes a card. If an issue is deleted there, its card stays, marked, until you remove it.
+
+What goes where:
+
+| | |
+|---|---|
+| The sign-in | Windows' own store of credentials for your account (Credential Manager shows it), and nowhere else |
+| Issues as last seen, private repositories included | Your library, as plain text like your notes |
+| What is only yours on a card, and description drafts | Your library. It is sent nowhere |
+| Requests | To `api.github.com` and `github.com`, and only while the board or one of its cards is on screen |
+| Anything at all | Not on any server of Heracles's. There is none |
+
+Heracles asks GitHub for issues and nothing else: the registered app has no access to code. To sign out, use the menu under your name on the board. To withdraw Heracles' access altogether, revoke it in your GitHub settings, under Applications.
+
+A build made from source has no settings for connecting and says so on the board; the package step writes them (`tools\github-config.json`, both values public). A run on a test library (`HERACLES_DATA_DIR`) connects only when `HERACLES_GITHUB=trial` is set as well, and then keeps its sign-in apart from the everyday app's.
 
 ## Keyboard
 
@@ -42,7 +75,7 @@ Not there yet, here or on the Mac: syntax colouring in code blocks, find within 
 | Ctrl+K | Quick Open (with text selected: make a link) |
 | Ctrl+W | Close the tab |
 | Ctrl+\\, Ctrl+Shift+\\ | Split right, split down |
-| Ctrl+B, Ctrl+I, Ctrl+Shift+X, Ctrl+E | Bold, italic, strikethrough, code |
+| Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+X, Ctrl+E | Bold, italic, underline, strikethrough, code |
 | Ctrl+Alt+0 to 3 | Text, heading 1 to 3 |
 | Ctrl+Shift+8, 7, 9 | Bullet list, numbered list, task list |
 | Ctrl+Z, Ctrl+Y | Undo, redo |

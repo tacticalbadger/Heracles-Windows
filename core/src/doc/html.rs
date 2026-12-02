@@ -68,8 +68,9 @@ const LINK_SCHEMES: &[&str] = &[
 const IMAGE_SCHEMES: &[&str] = &["http", "https", "file", "heracles-image"];
 
 /// The order the editor keeps marks in. Link registers with a higher priority
-/// than the starter kit marks, so it comes first.
-const MARK_ORDER: &[&str] = &["link", "bold", "code", "italic", "strike"];
+/// than the starter kit marks, so it comes first. Underline is not one of the
+/// starter kit's, and comes after them.
+const MARK_ORDER: &[&str] = &["link", "bold", "code", "italic", "strike", "underline"];
 
 /// What converting one piece of HTML yields, in document order.
 enum Item {
@@ -561,6 +562,7 @@ fn marks_for_element(element: &Element, outer: &[Mark]) -> Vec<Mark> {
         "em" => add_mark(&mut marks, Mark::new("italic")),
         "i" if slant.as_deref() != Some("normal") => add_mark(&mut marks, Mark::new("italic")),
         "s" | "del" | "strike" => add_mark(&mut marks, Mark::new("strike")),
+        "u" | "ins" => add_mark(&mut marks, Mark::new("underline")),
         "code" => add_mark(&mut marks, Mark::new("code")),
         "a" => {
             if let Some(href) = element.attr("href").map(str::trim).filter(|href| is_allowed_link(href)) {
@@ -586,6 +588,13 @@ fn marks_for_element(element: &Element, outer: &[Mark]) -> Vec<Mark> {
     let struck = |property: &str| style(property).is_some_and(|value| value.contains("line-through"));
     if struck("text-decoration") || struck("text-decoration-line") {
         add_mark(&mut marks, Mark::new("strike"));
+    }
+    // A page draws its links underlined with a style, on the link or on what
+    // is inside it. That is how the link looks, not a mark of its own.
+    let in_link = element.name() == "a" || marks.iter().any(|mark| mark.kind == "link");
+    let underlined = |property: &str| style(property).is_some_and(|value| value.contains("underline"));
+    if !in_link && (underlined("text-decoration") || underlined("text-decoration-line")) {
+        add_mark(&mut marks, Mark::new("underline"));
     }
     marks
 }

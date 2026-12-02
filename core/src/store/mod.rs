@@ -3,6 +3,7 @@
 //! Every user action is one write transaction. Either all of it is stored or
 //! none of it is, and its changes reach subscribers only after it commits.
 
+mod github;
 mod images;
 mod notes;
 mod schema;

@@ -17,19 +17,29 @@ It began as an Electron app. The Mac side was rebuilt as a native app
 version 0.4.0). On 2026-11-22 the owner decided the Windows side does the
 same: no Electron, the same core, feature parity with the Mac app.
 
-**The Mac app is the behavioural reference, at its commit `91076bf`**
-(2026-11-24: its 0.4.0, and the original app removed from its repository).
-The app was first built against `5dd0252`; on 2026-11-25 the sixteen
-commits after that were read and brought across (see "Since stage 7" in
-"Current state"). When the design is silent, do what the Mac app does. Two
-places to read it:
+**The Mac app is the behavioural reference, at its commit `9551e24`**
+(2026-12-02: its 0.5.2). The app was first built against `5dd0252`; on
+2026-11-25 the sixteen commits to `91076bf` (its 0.4.0) were read and
+brought across, and on 2026-12-02 the thirty-two after that (its 0.5.0 and
+0.5.2: see "0.3.2" at the end of these notes). When the design is silent,
+do what the Mac app does. Two places to read it:
 
 - The Mac repository itself, cloned beside this one (`..\Heracles`). Read
   it; never add it as a remote here and never push to it. **Its working
   tree may be behind**: `git fetch origin` there, then read from
   `origin/main` (`git show origin/main:macos/Sources/HeraclesApp/Updates.swift`,
-  `git log --oneline 91076bf..origin/main` for what is new since). Fetching
+  `git log --oneline 9551e24..origin/main` for what is new since). Fetching
   changes nothing of the owner's; do not pull or check out in his clone.
+  Its `CHANGELOG.md` says what each of its versions gained, its
+  `docs/status.md` what is built and what was never tried, and
+  `docs/superpowers/specs/` has the design of each larger thing (the
+  GitHub board's is the one to read before touching `app\Heracles\GitHub`).
+  **To take its core**: `git -c core.autocrlf=false archive <commit> core |
+  tar -x -C <scratch>` for the old and the new commit (without that
+  setting the files come out with Windows line endings and every one of
+  them "differs"), then `git merge-file` for the three files this
+  repository changed (`ffi.rs`, `model.rs`, `store/tasks.rs`), and a plain
+  copy for the rest.
 - The first commit of this repository is the Mac's tree at `5dd0252`,
   unchanged, for what the app was first built from:
   `git show <first commit>:macos/Sources/HeraclesApp/PaneTree.swift`. Find
@@ -114,6 +124,53 @@ dependencies now"):
   - Inno Setup is free to use; its authors ask commercial users to buy a
     licence (https://jrsoftware.org/isorder.php), which is not required.
     Whether this use calls for one is the owner's to decide.
+
+Owner, 2026-12-02 (again in a Toolbox session, and meaning this app: the
+Toolbox Mac repository had gained nothing, this one's had gained 32
+commits): "the macOS app has been updated with multiple features that
+should be in the changelog. those features need to be added and a new
+release published with version 0.3.2. there is also an issue with the
+update notification where a user downloads the update and still receives
+the notification. that needs to be resolved as well in this release".
+
+- **Parity with the Mac's 0.5.0 and 0.5.2, released as 0.3.2.** What that
+  came to, and Claude's calls within it, each open to change:
+  - **The GitHub board is the Mac's, part for part** (`app\Heracles\GitHub`):
+    the core decides everything about issues, and the app signs in, sends
+    what the core builds and shows what comes back. It signs in as the
+    same registered app, "Heracles Notes", with the same public Client ID,
+    which is in `tools\github-config.json` as it is in the Mac's
+    `github-config.sh`.
+  - **The sign-in is kept in Windows' credentials** (Credential Manager,
+    a generic credential, this account only) where the Mac has the
+    keychain: `com.heracles.notes.native.github`, and
+    `…github.trial` for a trial run.
+  - **Only a packaged copy can connect.** The package step writes
+    `Heracles.github.json` beside the program, as it writes the update
+    settings; a build made any other way says on the board that it was
+    built without them. A run on a test library connects only with
+    `HERACLES_GITHUB=trial` as well, as on the Mac.
+  - **The sidebar stays a list, and takes drags by where on a row the
+    pointer is** (`Sidebar\SidebarDrop.cs`): the upper edge of a row is
+    "before it", the lower edge "after it" (or "inside it, first" under an
+    open row), and the middle of a row that holds notes "inside it, at the
+    end". The Mac rebuilt its sidebar as an outline view to get dragging;
+    here the list already had rows of its own, so only the dragging was
+    added, and the Mac's rules for where a note lands were kept.
+  - **The update fault was this**: an update that had been fetched, with
+    "Later" chosen, waits to be installed when the app quits, and the
+    daily look went on offering it, every day, to someone who had already
+    said yes. A fetched build is now announced once
+    (`UpdateAnnouncements.Decide`); asked for from the menu, it is still
+    shown, ready. Nothing else about updates changed. (Found by reading
+    `UpdateCenter`; this PC's own log showed no such day, so which of the
+    owner's copies saw it is not known. The other way to "download the
+    update and still be told": taking the installer from the release page
+    while an older copy from a disc still runs from another folder. That
+    copy is still an old copy, and says so.)
+  - **The library changes when 0.3.2 first opens it** (tables for the
+    GitHub board, as on the Mac), and an older version will then refuse
+    it. The release notes say so.
 
 Claude's calls about updates, open to change, **each easy to change before
 a version is out and hard after**, since every copy that is out goes on
@@ -265,10 +322,11 @@ Claude's calls, open to change:
 
 Out of scope, because the Mac has not built them either: syntax colouring
 in code blocks, find within a note, selecting text across blocks, resizing
-an image, per-section sort modes and dragging notes in the sidebar, moving
+an image, per-section sort modes, moving
 a subtask under another task, HTML export. Also out: code signing, delta
 updates and beta channels (the Mac rules those two out too). An installer
-was on this list until the owner asked for one (2026-11-25, above).
+was on this list until the owner asked for one (2026-11-25, above), and
+dragging notes in the sidebar until the Mac built it (0.3.2).
 
 ## Layout
 
@@ -295,8 +353,23 @@ app/
                           offers, what an exported note is called)
     Workspaces/           PaneTree (immutable), Workspace, PaneNodeView
                           (PaneHost), PaneLeafView, TabDrag
-    Sidebar/              SidebarRows (logic), SidebarView, SwitcherView
+    Sidebar/              SidebarRows (logic), SidebarDrop (where a dragged
+                          note lands: logic), SidebarView (and DropMark,
+                          which draws where a drop will go), SwitcherView
                           (Quick Open), NoteIcon
+    GitHub/               the GitHub board. No view in these: GitHubPolicy
+                          (whether this run may connect, and GitHubApp:
+                          the file beside the program), GitHubTransport
+                          (the network, the faults, and the sign-in kept in
+                          Windows' credentials), GitHubSignIn (a code typed
+                          at github.com), GitHubClient (one request at a
+                          time, renewing, waiting when told), GitHubModel
+                          (connected or not, looking, what is waiting on
+                          GitHub), GitHubBoardRules (what the board shows).
+                          Its views: GitHubBoardView (the board, a column,
+                          a card, the connecting panel, the duplicate
+                          picker), GitHubCardViews (what is on GitHub about
+                          a card, in the task window)
     Notes/                NoteDetailView (a note's title, and its editor),
                           EditorCoordinator (the app's end of an editor:
                           loading, saving, pictures, links), IconPicker,
@@ -381,6 +454,9 @@ tools/update-key.ps1      the update key: -Create, -Export, -Import, and
                           the packages carry. Never prints the private half
 tools/update-config.json  the repository, the feed's address, the name the
                           key is kept under, and its public half
+tools/github-config.json  the app Heracles is registered as on GitHub: its
+                          Client ID and its name there, both public. The
+                          package step writes them beside the program
 tools/make-icon.ps1       draws Heracles.ico and Heracles.png from the
                           layers in app\Heracles\Icon (-Sheet: every size
                           in one picture, to look at)
@@ -401,6 +477,9 @@ tools/e2e/                make-fixture, launch, capture, ui (UI Automation
                           refused; serve-folder is its web server),
                           check-published-update (after a release: an
                           old-looking copy takes the real update),
+                          check-github (a packaged build's GitHub board as
+                          far as it goes with nobody signing in: GitHub
+                          itself is asked for a code),
                           check-input (a minute of REAL mouse and
                           keyboard), look-editor and look-boards (pictures,
                           light and dark)
@@ -528,11 +607,12 @@ tools\e2e\check-boards.ps1            # the scripted check of a board and a task
 tools\e2e\check-transfer.ps1          # the scripted check of File > Import and Export, through the system's dialogs: 10 checks
 tools\e2e\make-fixture.ps1 -Legacy    # a library folder holding only the Electron app's library, to be imported
 tools\e2e\check-legacy.ps1            # the scripted check of the first start on an Electron library: 20 checks
-tools\e2e\check-disc.ps1              # a packaged disc image, opened as a drive, and the app started from it: 21 checks (-Arch x64 for the other one)
+tools\e2e\check-disc.ps1              # a packaged disc image, opened as a drive, and the app started from it: 22 checks (-Arch x64 for the other one)
 tools\e2e\check-installer.ps1         # a packaged installer run for real: installed, started, its folder replaced as an update does, removed again (-Arch x64; -Keep keeps its logs). REFUSES when Heracles is installed for this account
 tools\e2e\check-update.ps1            # a whole update rehearsed from a package, with nothing real in it, and the two that must be refused: 31 checks, about six minutes (-Arch x64; -Look for pictures; -Theme light)
 tools\e2e\check-published-update.ps1  # AFTER a release: an old-looking copy with the real key takes the published update from GitHub: 11 checks (-Arch x64)
-tools\e2e\check-input.ps1             # REAL mouse and keyboard, for a minute: typing, keys, clicks, drags. 23 checks. Hands off while it runs
+tools\e2e\check-input.ps1             # REAL mouse and keyboard, for a minute: typing, keys, clicks, drags (the sidebar's among them). 27 checks. Hands off while it runs
+tools\e2e\check-github.ps1            # a packaged build's GitHub board, with nobody signing in: a test run says why it does not connect, a trial run is given a code by GitHub itself. 17 checks, needs the network (-Arch x64)
 tools\e2e\look-editor.ps1             # pictures of a note of every kind of block, dark and light -> build\e2e\shots\editor-*.png
 tools\e2e\look-boards.ps1             # pictures of a board and of a task, dark and light -> build\e2e\shots\board-*.png, task-*.png
 tools\e2e\launch.ps1 --e2e-seed --theme-light   # the app in light (or --theme-dark) whatever Windows is set to
@@ -699,6 +779,30 @@ looking at (one showed Quick Open white on white in dark mode).
   `TaskNewComment`, `Comment:<commentId>`, `CommentEdit:`, `CommentDelete:`,
   `TaskPath` (the tasks above this one), `TaskBack`, `TaskDelete`,
   `TaskClose`.
+- Of the GitHub board (ids come from the code: `Grep` for
+  `AutomationProperties.SetAutomationId` or `.Id(` under
+  `app\Heracles\GitHub` before relying on one not named here). Before it
+  is connected: `GitHubConnectPanel`, with `GitHubWhyNot` (why this run
+  cannot connect; then there is no button) or `GitHubConnect`; while a
+  code waits to be typed at github.com, `GitHubCode` (a text box: its
+  value is the code), `GitHubCopyCode` (copies it and opens GitHub: a
+  check must not press it) and `GitHubCancel`. The menu item is `File`,
+  `GitHub Issues`; the board's row in the sidebar is a `note:<id>` named
+  "GitHub Issues". Connected (**none of these has been used by a check:
+  no check signs in**): `GitHubBoard:<leafId>`, `GitHubRepository` (all
+  repositories or one), `GitHubLook`, `GitHubAccount` (its menu:
+  `GitHubChooseRepositories`, `GitHubSignOut`), `GitHubStatus`,
+  `GitHubConnectAgain`, `GitHubNotConnected`; `GitHubColumn:<role>` with
+  `GitHubNewIssue:<role>` and `GitHubFileIn:<role>`; `GitHubCard:<taskId>`
+  and `GitHubCardClosed:<taskId>`; the duplicate picker
+  `GitHubDuplicateQuery`, `GitHubDuplicateList`, `GitHubOriginal:<taskId>`,
+  `GitHubDuplicateCancel`. In the task window of a card: `GitHubPublic`
+  (what is on GitHub about it), `GitHubCardReference`, `GitHubCardStatus`
+  and `GitHubStatus:<role>`, `GitHubCardGone`, `GitHubDescription` with
+  `GitHubSendDescription` and `GitHubDiscardDraft`, `GitHubLabel:<name>`,
+  `GitHubLabelRemove:<name>`, `GitHubNewComment`, `GitHubComment:<id>`,
+  and `TaskRemoveCard`. Log lines: `github: this run may connect`, or
+  `github: off: <why>`.
 - Of updates: in the Help menu, once it is expanded, `UpdateCheck` and
   `UpdateAutomatic` (item status `ticked`; both `DISABLED` in a run that
   does not look). The offer: `UpdateWindow` (look `-Within` it),
@@ -1057,6 +1161,66 @@ rules, the Mica backdrop problem, and everything about the RDP control.
     disc writer lets go of its files only when .NET collects it, and a
     scanner reads a freshly copied program. `Remove-BusyFolder` in
     `build.ps1` collects and tries again for up to a minute.
+- **The GitHub board: what has to stay true** (`app\Heracles\GitHub`,
+  and the Mac's own notes on it, which say why at more length).
+  - **The core decides, the app carries.** Every request to the API is
+    built by the core (`GithubRequest`) and every answer is handed back
+    to it (`GithubAnswer` in, `GithubOutcome` out). The app adds the
+    sign-in and the headers, and sends. Nothing in C# reads an issue out
+    of GitHub's JSON or decides what a card is; the only JSON the app
+    reads for itself is the sign-in's and the list of installations.
+  - **Two hosts, and nothing else**: `api.github.com` and `github.com`,
+    over HTTPS (`HttpGitHubTransport.IsGitHubs`). No cookies, and a
+    redirect is followed by hand, only for a GET, only to the same host:
+    the sign-in travels in a header and must not follow a redirect
+    anywhere else. The browser is opened only for an `https://github.com`
+    address (`App.OpenOnGitHub`).
+  - **The sign-in is never written down but in Windows' credentials**:
+    not in the log, not in the library, not in an error's words. No
+    client secret exists: the app is a public client, and what
+    `tools\github-config.json` holds is public.
+  - **A run on a test library never touches the everyday sign-in.**
+    `GitHubPolicy.Decide`: no `Heracles.github.json` beside the program,
+    no connecting; `HERACLES_DATA_DIR` set, no connecting unless
+    `HERACLES_GITHUB=trial`, and then under the trial credential's name.
+    The tests use a store in memory and a transport that answers from a
+    script; none of them touches the network, and none Windows'
+    credentials but one that is skipped unless asked for
+    (`HERACLES_TEST_CREDENTIALS=1`: a made-up sign-in under a name that
+    is new each time, removed at the end).
+  - **One request at a time, a second between changes, and a wait when
+    GitHub says so** (`GitHubClient`): GitHub's secondary limits punish
+    bursts of writes. A token is renewed when it has under five minutes
+    left, and once more on a 401 before the user is asked to connect
+    again.
+  - **What is public on a card is changed on GitHub first** and in the
+    library only when GitHub has agreed: its title, labels, comments,
+    description and whether it is closed. `TaskDetailWindow` sends those
+    through `GitHubModel` for a card and never through `UpdateTask` (the
+    core refuses that, see "For the Mac repository"). Notes, subtasks,
+    priority, dates, location and reminders stay in the library.
+  - The app quits only when what was on its way to GitHub has arrived or
+    failed (`App.WaitForGitHub`, a few seconds at most), before the
+    library is closed.
+- **`X-RateLimit-Reset` is a time, not a number of seconds to wait**
+  (seconds since 1970). `GitHubClient` first read header numbers with one
+  helper that refused anything over a thousand million as nonsense, and
+  so ignored the header. Found by the test that scripts a rate limit.
+- **A space closes the slash menu.** A test, or a check, that wants
+  "Toggle heading 2" types `/toggle` and goes down the list; it cannot
+  type the whole title.
+- **The glyphs in `NoteIcon.cs` are characters outside what an editor
+  shows** (Segoe Fluent Icons, in the private use area). A tool that
+  rewrites the file by pattern can damage one without it showing. The
+  GitHub board's is written as a number (`(char)0xEBE8`) for that reason;
+  write new ones that way.
+- **One run of the whole test project took over seven minutes** (2026-12-02;
+  it takes six seconds), with
+  `EditorCoordinatorTests.APictureFromAPlaceThatDoesNotAnswerIsNoPicture`
+  failing. Alone it passed in two seconds, and so did the next whole run.
+  That test asks a port on this machine that nothing listens on; the
+  network here stalls now and then (the same day's uploads did). Not
+  explained beyond that. If it comes back, that test is where to look.
 
 ## For the Mac repository
 
@@ -1064,20 +1228,19 @@ Core changes made here that the Mac repository can take. Each is portable:
 the core's own tests pass with it on Windows, and nothing is behind a
 Windows-only switch except where a comment says so.
 
-As of 2026-11-25 the core here is the Mac's at `91076bf` (its changes
-since `5dd0252` were taken as a patch: "the original app" in comments and
-messages, and the backup named `heracles-original-<time>.sqlite`) plus the
-three changes below, which the Mac has still to take. Nothing else
-differs: `core/src/ffi.rs`, `model.rs`, `store/tasks.rs`, `transfer.rs`
-and `tests/import_export.rs` are the only files that are not the Mac's
-byte for byte.
+As of 2026-12-02 the core here is the Mac's at `9551e24` (its 0.5.2)
+plus changes 2 and 3 below, which the Mac has still to take. Nothing else
+differs: `core/src/ffi.rs`, `model.rs` and `store/tasks.rs` are the only
+files that are not the Mac's byte for byte, and `core/uniffi.toml` is
+only here. (How the Mac's core is brought over is at the top of this
+file. Before that day the core was the Mac's at `91076bf`.)
 
 1. **`file://` picture URLs** (`core/src/transfer.rs`, one line of
-   `core/tests/import_export.rs`). `file_url_path` reads the URL properly: a
+   `core/tests/import_export.rs`). **Taken by the Mac** (its files are now
+   the same as these). `file_url_path` reads the URL properly: a
    host other than this machine is not local (it used to be read as a
    relative path), and on Windows the slash before a drive letter is
-   dropped. No change in behaviour for `file:///abs/path` on the Mac. Take
-   as is.
+   dropped.
 2. **The exported task patch is flat** (`core/src/ffi.rs`,
    `core/src/model.rs`, `core/src/store/tasks.rs`). The Rust `TaskPatch`
    and every Rust test are unchanged. What crosses the binding is now
@@ -1088,7 +1251,13 @@ byte for byte.
    `dueDate: .some(x)` becomes `dueDate: x`, and `dueDate: .some(nil)`
    becomes `clearDueDate: true` (the same for `deadline` and `location`).
    Why: C# has no optional of an optional string, so the generated C# for
-   the old shape did not compile.
+   the old shape did not compile. **This is the one place a merge of the
+   Mac's core needs a hand**: `update_task` stands in another place in
+   `store/tasks.rs` here (the block marked "Exported from ffi.rs"), so a
+   change the Mac makes inside it comes over as a conflict and has to be
+   written into this one. On 2026-12-02 that was the rule that a card's
+   title, labels and "closed" are changed on GitHub and not behind its
+   back (`is_card`); the core's own test for it caught the miss.
 3. `core/uniffi.toml` is new and only read by the C# generator.
 
 ## Parity with the Mac app
@@ -1158,6 +1327,40 @@ harness; "Not verified" below says what the checks could not reach.
       release with a feed exists: see "Not verified")
 - [x] "The original app" for the Electron app, in the app, the core and
       the README, and the licence, as on the Mac
+
+From the Mac's 0.5.0 and 0.5.2 (built 2026-12-02, in 0.3.2):
+
+- [x] Underline: Ctrl+U, Format ▸ Underline, and in the menu on selected
+      text; kept through HTML and Markdown by the core (tests, and the
+      key through a real text box in no window)
+- [x] Toggle heading 1 to 3, in the slash menu and under Turn Into
+      (tests; chosen from the slash menu with real keys in no window)
+- [x] The slash menu: a block found by its other names, and every row
+      reachable (it scrolls with the selection and the wheel, a thumb is
+      drawn while rows are out of sight). **The wheel has not been turned
+      over it by a real mouse.**
+- [x] The sidebar arranged by dragging (the rules in tests; two drags by
+      a real mouse in `check-input.ps1`: a page into a section, and a page
+      between two rows)
+- [x] The GitHub board: File ▸ GitHub Issues, connecting with a code,
+      choosing repositories, issues as cards in GitHub's columns, a card's
+      title, description, labels and comments changed on GitHub, a new
+      issue filed, a duplicate named. **Built and tested against a
+      scripted GitHub only** (the core's own tests, and the app's with a
+      transport that answers from a script). The real GitHub has been
+      asked for one thing, a sign-in code, by a packaged build
+      (`check-github.ps1`). **Nobody has signed in from the Windows app,
+      so no issue of a real repository has ever been on its board**: see
+      "Not verified".
+
+What the Mac's 0.5.0 lists that was here already, having come from here:
+columns renamed and moved, a task in a window of its own, New Window,
+Format ▸ Divider, Return and Down in a title, the menu on a search
+result, an import's errors by name, errors in plain words.
+
+Not brought over, on purpose: `--snapshot` (pictures are
+`tools\e2e\capture.ps1` and the `look-*.ps1` scripts here), and the
+outline view (see Decisions: the list was kept).
 
 ## Spike findings
 
@@ -1436,6 +1639,55 @@ swaps in the text box and puts the caret where the click was.
 
 ## Not verified
 
+- **The GitHub board after a sign-in (0.3.2). This is the big one.**
+  Signing in needs a person at github.com, with the owner's account, and
+  no session has one. So from the Windows app nobody has ever: typed the
+  code and seen the board connect; chosen repositories; seen a real
+  issue as a card; moved a card and seen the status change on GitHub;
+  changed a title, a label, a comment or a description there; filed an
+  issue; named a duplicate; signed out. All of it is tested against a
+  scripted GitHub, in two layers: the core's own tests (the Mac's, which
+  pass here) and the app's (`GitHubTests`, `GitHubViewTests`), whose
+  transport answers from a script. The Mac app, with the same core and
+  the same registered app, has been connected for real; the Windows
+  shell around that core has not. In particular, never run:
+  - A real sign-in kept in Windows' credentials. `CredentialTokenStore`
+    itself has run against the real store, once (2026-12-02, the opt-in
+    test `CredentialTokenStoreTests`, `HERACLES_TEST_CREDENTIALS=1`): a
+    made-up sign-in of the real one's size, under a name of the test's
+    own, was kept, read back, replaced, found by a second reader and
+    removed, and nothing was left behind. The app doing it with what
+    GitHub issues has not happened. (A generic credential holds 2,560
+    bytes; a sign-in comes to a few hundred.)
+  - A token renewed after its eight hours, and a sign-in that has run
+    out after its six months.
+  - `HttpGitHubTransport` beyond the one request `check-github.ps1`
+    makes (for a sign-in code): no request to `api.github.com` has been
+    sent by it, no redirect followed, no rate limit met.
+  - The repositories page opened in the browser, and the code copied to
+    the clipboard ("Copy Code and Open GitHub" is never pressed by a
+    check: the clipboard is the owner's).
+  - A card dragged between the GitHub board's columns by a mouse, and
+    the board with a few hundred issues on it.
+  **The first thing for the owner to try**: File ▸ GitHub Issues,
+  Connect, type the code, choose one repository of no importance, and
+  move one issue to another column and back.
+- **The slash menu under a real mouse**: the wheel over it, a click on a
+  row after it has scrolled. Its arithmetic is tested; the keys were
+  typed into a real text box in no window.
+- **The sidebar's drags beyond two.** `check-input.ps1` dragged a page
+  onto a section and a page between two rows, with a real mouse. A
+  notebook among the notebooks, a row under Favorites, the list
+  scrolling by itself under a drag, and the refusals (into itself, into
+  a to-do list) are tested as rules and were not dragged.
+- **A real library taken to the new form.** The step that adds the
+  GitHub tables has run on test libraries only (the fixture, and the
+  core's tests). The owner's own library takes it the first time 0.3.2
+  starts. It adds tables and changes no row of what is there; the core
+  keeps no copy of the library before it. What an older copy then says
+  was seen (2026-12-02): the released 0.3.1, started on a library 0.3.2
+  had opened, shows "this library was written by a newer version of
+  Heracles (schema 2, this build knows 1)" and opens nothing.
 - The x64 build has only run under emulation, on the ARM64 dev machine
   (where the x64 package passes all five automation checks). It has never
   run on x64 hardware.
@@ -1680,6 +1932,64 @@ push was refused, rebased its two commits onto that one, and had to
 package and check everything again, since the build number is the commit
 count. The status a session is shown when it starts says nothing of what
 is on GitHub.
+
+**0.3.2 (2026-12-02): what the Mac gained in its 0.5.0 and 0.5.2, and
+the update offer that would not stop.** On the owner's word (quoted
+under Decisions). This commit is the app as it is to be released; the
+packages are built from it, so how the release went is recorded in the
+commit after it, at the very end of these notes ("0.3.2"). What changed:
+
+- **The core is the Mac's at `9551e24`**, merged as described at the top
+  of this file. It brings the GitHub board (`core/src/github`,
+  `store/github.rs`, three test files and their `support`), underline,
+  and schema 2: **a library that 0.3.2 has opened is refused by any
+  earlier version.**
+- **The GitHub board**: `app\Heracles\GitHub` (eight files), File ▸
+  GitHub Issues, the board in a pane, what is on GitHub about a card in
+  the task window, `tools\github-config.json` and the line in `package`
+  that writes `Heracles.github.json`, `publish.ps1` refusing a package
+  without it.
+- **The sidebar arranged by dragging**: `Sidebar\SidebarDrop.cs` and the
+  dragging in `SidebarView`.
+- **In the editor**: underline (Ctrl+U, Format ▸ Underline, the menu on
+  selected text); Toggle heading 1 to 3; the slash menu finds a block by
+  its other names and shows all sixteen of its rows.
+- **The update offer** (`UpdateAnnouncements.Decide`, `UpdateCenter`): a
+  build that is fetched and waiting for the app to quit is not offered
+  again by the daily look.
+- Checks: `tools\e2e\check-github.ps1` (new, 17), a drag section in
+  `check-input.ps1` (27 now), one more check in `check-disc.ps1` (22).
+- The README (a GitHub section, with what goes where), release notes for
+  0.3.2, and these notes.
+
+How it was checked before this commit, all on the ARM64 dev PC:
+
+- 332 Rust tests and 858 app tests pass (2 more are skipped unless asked
+  for: the toast one, and the new one on Windows' credentials, which was
+  asked for once and passed).
+- On the dev build, against the fixture: `check-shell` 32, `check-editor`
+  15, `check-boards` 39, `check-transfer` 10, `check-legacy` 20, and
+  **`check-input` 27, with the real mouse and keyboard**, the two sidebar
+  drags among them.
+- On a trial ARM64 package made from the working tree: `check-disc` 22,
+  `check-shell -Exe` 32, and `check-github` 17, in which **the packaged
+  app asked the real GitHub for a sign-in code with the Client ID it
+  carries, through its own networking, and was given one**. Nobody
+  signed in (see "Not verified": everything after that is tested against
+  a scripted GitHub only).
+- The released 0.3.1, started on a library 0.3.2 had opened, refuses it
+  in plain words.
+- **`check-installer.ps1` can no longer run on this PC**: Heracles is
+  installed here for the account since 2026-11-25 (the owner's own
+  copy), and the check refuses, as it is meant to, since it would
+  install over that copy and then remove it. `tools\installer\Heracles.iss`
+  is unchanged since 0.3.1, whose installers passed the check on both
+  processors. **So the installers of 0.3.2 are compiled, scanned and put
+  on the discs, and have not been run.** To get the check back: give the
+  script a twin of the installer with an id, a name and folders of its
+  own (the id is not enough: the Start menu shortcut and
+  `%LOCALAPPDATA%\Heracles\uninstall` are shared too), or run it in
+  another account.
 
 **0.3.1 (2026-11-25, later the same day as 0.3.0): the same app, with an
 installer.** On the owner's word, given in a Toolbox session for both

@@ -26,6 +26,7 @@ internal static class NoteIcon
         NoteKind.Notebook => "", // Library
         NoteKind.Section => "", // Folder
         NoteKind.TodoList => "", // CheckList
+        NoteKind.GithubBoard => ((char)0xEBE8).ToString(), // Bug: the GitHub board
         _ => "", // Document
     };
 }

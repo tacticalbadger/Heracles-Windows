@@ -472,9 +472,63 @@ fn style_attributes_carry_marks_and_can_cancel_a_bold_wrapper() {
             {"type": "paragraph", "content": [
                 {"type": "text", "text": "heavy", "marks": [{"type": "bold"}]},
                 {"type": "text", "text": " "},
-                {"type": "text", "text": "both", "marks": [{"type": "italic"}, {"type": "strike"}]},
+                {"type": "text", "text": "both", "marks": [{"type": "italic"}, {"type": "strike"}, {"type": "underline"}]},
             ]},
         ])
+    );
+}
+
+#[test]
+fn underline_comes_from_its_tags_and_from_a_style() {
+    let html = concat!(
+        r#"<p><u>a</u>-<ins>b</ins>-<span style="text-decoration: underline">c</span>-"#,
+        r#"<span style="text-decoration-line: underline line-through">d</span></p>"#
+    );
+    let underlined = |text: &str| json!({"type": "text", "text": text, "marks": [{"type": "underline"}]});
+    assert_eq!(
+        blocks(html),
+        json!([{"type": "paragraph", "content": [
+            underlined("a"),
+            {"type": "text", "text": "-"},
+            underlined("b"),
+            {"type": "text", "text": "-"},
+            underlined("c"),
+            {"type": "text", "text": "-"},
+            {"type": "text", "text": "d", "marks": [{"type": "strike"}, {"type": "underline"}]},
+        ]}])
+    );
+}
+
+#[test]
+fn the_underline_a_page_draws_under_a_link_is_not_a_mark() {
+    let link = |href: &str| json!({"type": "link", "attrs": {"href": href, "target": "_blank", "rel": LINK_REL, "class": null}});
+    // A style on a link, or on what is inside one, is how pages and Google
+    // Docs draw links. An underline asked for by its own tag is meant.
+    let html = concat!(
+        r#"<p><a href="https://a.example" style="text-decoration:underline">x</a> "#,
+        r#"<a href="https://b.example"><span style="text-decoration:underline">y</span></a> "#,
+        r#"<a href="https://c.example"><u>z</u></a></p>"#
+    );
+    assert_eq!(
+        blocks(html),
+        json!([{"type": "paragraph", "content": [
+            {"type": "text", "text": "x", "marks": [link("https://a.example")]},
+            {"type": "text", "text": " "},
+            {"type": "text", "text": "y", "marks": [link("https://b.example")]},
+            {"type": "text", "text": " "},
+            {"type": "text", "text": "z", "marks": [link("https://c.example"), {"type": "underline"}]},
+        ]}])
+    );
+}
+
+#[test]
+fn underline_is_ordered_last_and_code_excludes_it() {
+    assert_eq!(
+        blocks("<p><u><s><strong>x</strong></s></u><u><code>y</code></u></p>"),
+        json!([{"type": "paragraph", "content": [
+            {"type": "text", "text": "x", "marks": [{"type": "bold"}, {"type": "strike"}, {"type": "underline"}]},
+            {"type": "text", "text": "y", "marks": [{"type": "code"}]},
+        ]}])
     );
 }
 

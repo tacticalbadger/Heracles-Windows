@@ -108,7 +108,9 @@ internal sealed partial class BlockEditorController
         ("Text", BlockTarget.Paragraph), ("Heading 1", BlockTarget.Heading(1)), ("Heading 2", BlockTarget.Heading(2)),
         ("Heading 3", BlockTarget.Heading(3)), ("Bullet List", BlockTarget.Bullet), ("Numbered List", BlockTarget.Numbered),
         ("Task List", BlockTarget.Todo), ("Quote", BlockTarget.Quote), ("Callout", BlockTarget.Callout),
-        ("Toggle", BlockTarget.Toggle), ("Code", BlockTarget.Code),
+        ("Toggle", BlockTarget.Toggle), ("Toggle Heading 1", BlockTarget.ToggleHeading(1)),
+        ("Toggle Heading 2", BlockTarget.ToggleHeading(2)), ("Toggle Heading 3", BlockTarget.ToggleHeading(3)),
+        ("Code", BlockTarget.Code),
     ];
 
     /// <summary>What the block handle's menu offers for a block.</summary>
@@ -148,6 +150,7 @@ internal sealed partial class BlockEditorController
         {
             items.Add(new BlockMenuItem("Bold", () => Toggle(TextMark.Bold)));
             items.Add(new BlockMenuItem("Italic", () => Toggle(TextMark.Italic)));
+            items.Add(new BlockMenuItem("Underline", () => Toggle(TextMark.Underline)));
             items.Add(new BlockMenuItem("Strikethrough", () => Toggle(TextMark.Strike)));
             items.Add(new BlockMenuItem("Code", () => Toggle(TextMark.Code)));
         }

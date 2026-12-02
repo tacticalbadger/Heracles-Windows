@@ -161,7 +161,7 @@ internal static class EditorTheme
         if (style.Link is not null) inline.SetResourceReference(TextElement.ForegroundProperty, LinkText);
 
         var struck = style.Strike || isDone;
-        var underlined = style.Link is not null;
+        var underlined = style.Link is not null || style.Underline;
         if (struck || underlined) inline.TextDecorations = struck && underlined ? StruckAndUnderlined : struck ? Struck : Underlined;
         return inline;
     }

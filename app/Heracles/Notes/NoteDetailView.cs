@@ -23,6 +23,7 @@ internal sealed class NoteDetailView : DockPanel
     private readonly DockPanel header;
     private EditorCoordinator? coordinator;
     private Heracles.Boards.BoardView? board;
+    private Heracles.GitHub.GitHubBoardView? githubBoard;
     private Note note;
     private bool updating;
 
@@ -103,10 +104,23 @@ internal sealed class NoteDetailView : DockPanel
 
         // The header stands over the editor's text column: as wide, and as far in.
         // A board starts at the left, and so does the header over it.
-        var isBoard = note.Kind == NoteKind.TodoList;
+        // A board is as wide as its pane. A page keeps to a line's width.
+        var isBoard = note.Kind is NoteKind.TodoList or NoteKind.GithubBoard;
         header.MaxWidth = isBoard ? double.PositiveInfinity : EditorTheme.ContentWidth;
         header.Margin = isBoard ? new Thickness(22, 20, 32, 0) : new Thickness(EditorTheme.Gutter - 46, 20, EditorTheme.Gutter, 4);
 
+        // A to-do list shows its board, the GitHub board shows its own, and
+        // every other kind shows the editor.
+        if (note.Kind == NoteKind.GithubBoard)
+        {
+            if (githubBoard is null)
+            {
+                githubBoard = new Heracles.GitHub.GitHubBoardView(model, leafId, note, () => workspace.Tree = workspace.Tree.Focus(leafId));
+            }
+            else githubBoard.Update(note);
+            if (!ReferenceEquals(body.Content, githubBoard)) body.Content = githubBoard;
+            return;
+        }
         if (isBoard)
         {
             if (board is null) board = new Heracles.Boards.BoardView(model, leafId, note, () => workspace.Tree = workspace.Tree.Focus(leafId));

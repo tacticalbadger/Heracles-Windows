@@ -378,7 +378,10 @@ public sealed class EditorShortcutTests
         Assert.Equal(SlashCommand.All.Count, harness.Editor.SlashCommands.Count);
         Assert.Equal(Visibility.Visible, harness.Page.SlashMenu.Visibility);
         harness.Type("hea");
-        Assert.Equal(["Heading 1", "Heading 2", "Heading 3", "Heading 4"], harness.Editor.SlashCommands.Select(command => command.Title));
+        // Names that begin with what was typed, then names that hold it.
+        Assert.Equal(
+            ["Heading 1", "Heading 2", "Heading 3", "Heading 4", "Toggle heading 1", "Toggle heading 2", "Toggle heading 3"],
+            harness.Editor.SlashCommands.Select(command => command.Title));
         harness.Press(Key.Down);
         harness.Press(Key.Enter);
         Assert.Equal("h2#a", harness.Outline);
@@ -429,9 +432,13 @@ public sealed class EditorShortcutTests
         Assert.True(frame.Top >= harness.Frame("b").Bottom, "the menu is below the line the slash is on");
         Assert.True(frame.Height > 100 && frame.Width > 200);
         Assert.Equal(["Divider"], SlashCommand.Matching("div").Select(command => command.Title));
-        // Names that begin with what was typed come before names that only hold it.
-        Assert.Equal(["Divider", "Code"], SlashCommand.Matching("de").Select(command => command.Title));
-        Assert.Equal(["Toggle"], SlashCommand.Matching("TO").Select(command => command.Title));
+        // Names that begin with what was typed come before names that only
+        // hold it, and those before blocks found by another word for them
+        // ("details" is a toggle, "todo" a task list).
+        Assert.Equal(["Divider", "Code", "Toggle"], SlashCommand.Matching("de").Select(command => command.Title));
+        Assert.Equal(
+            ["Toggle", "Toggle heading 1", "Toggle heading 2", "Toggle heading 3", "Task list"],
+            SlashCommand.Matching("TO").Select(command => command.Title));
         Assert.Equal(["Text", "Task list", "Toggle"], SlashCommand.Matching("t").Take(3).Select(command => command.Title));
         // Moving to another block closes it.
         harness.Caret("a", 0);
@@ -442,6 +449,97 @@ public sealed class EditorShortcutTests
         harness.Type("/qu");
         harness.Editor.ChooseSlashCommand(0);
         Assert.Equal("p#a First\nquote#n1\n  p#b Second ", harness.Outline);
+    });
+
+    [Fact]
+    public void ABlockIsFoundByTheOtherWordsForIt()
+    {
+        static string[] Titles(string query) => [.. SlashCommand.Matching(query).Select(command => command.Title)];
+
+        Assert.Equal(["Toggle", "Toggle heading 1", "Toggle heading 2", "Toggle heading 3"], Titles("fold"));
+        Assert.Equal(["Toggle", "Toggle heading 1", "Toggle heading 2", "Toggle heading 3"], Titles("collapsible"));
+        Assert.Equal(["Divider"], Titles("separator"));
+        Assert.Equal(["Divider"], Titles("line"));
+        Assert.Equal(["Task list"], Titles("checkbox"));
+        // "header" is a heading, and a heading that folds: found by the
+        // word, since neither is called that.
+        Assert.Equal(
+            ["Heading 1", "Heading 2", "Heading 3", "Heading 4", "Toggle heading 1", "Toggle heading 2", "Toggle heading 3"],
+            Titles("header"));
+        // A block is listed once, however many of its names match.
+        Assert.Equal(Titles("t").Length, Titles("t").Distinct().Count());
+        Assert.Empty(Titles("zzz"));
+        // Every other name is one lowercase word: a space closes the menu.
+        Assert.All(SlashCommand.All.SelectMany(command => command.OtherNames), name => Assert.Matches("^[a-z0-9]+$", name));
+    }
+
+    [Fact]
+    public void TheSlashMenuReachesEveryBlockItHas() => Sta.Run(() =>
+    {
+        // It shows nine rows and has more: every one of them has to be
+        // reachable, and the menu has to say that there are more.
+        Assert.True(SlashCommand.All.Count > SlashMenuView.MaxRows);
+        var harness = new EditorHarness(P("a"));
+        harness.Caret("a", 0);
+        harness.Type("/");
+        var menu = harness.Page.SlashMenu;
+        Assert.True(menu.Scrolls);
+        Assert.Equal(0, menu.FirstRow);
+        // The wheel moves the list and leaves the selection alone.
+        menu.ScrollBy(3);
+        Assert.Equal(3, menu.FirstRow);
+        Assert.Equal(0, menu.Selected);
+        // A click chooses the row under the pointer, wherever the list is.
+        Assert.Equal(3, menu.RowAt(10));
+        Assert.Equal(-1, menu.RowAt(2));
+        // It never scrolls past its last row.
+        menu.ScrollBy(100);
+        Assert.Equal(SlashCommand.All.Count - SlashMenuView.MaxRows, menu.FirstRow);
+        Assert.Equal(SlashCommand.All.Count - 1, menu.RowAt(4 + 30 * (SlashMenuView.MaxRows - 1) + 5));
+        menu.ScrollBy(-100);
+        Assert.Equal(0, menu.FirstRow);
+        // The selection going past the last row in sight brings its row in.
+        for (var press = 0; press < SlashCommand.All.Count - 1; press++) harness.Press(Key.Down);
+        Assert.Equal(SlashCommand.All.Count - 1, menu.Selected);
+        Assert.Equal(SlashCommand.All.Count - SlashMenuView.MaxRows, menu.FirstRow);
+        // And round to the first again.
+        harness.Press(Key.Down);
+        Assert.Equal(0, menu.Selected);
+        Assert.Equal(0, menu.FirstRow);
+        // A list short enough to show whole has no bar.
+        harness.Type("quo");
+        Assert.False(menu.Scrolls);
+        Assert.Equal(0, menu.FirstRow);
+    });
+
+    [Fact]
+    public void TheFirstRowShownFollowsTheSelectionAndNoFurther()
+    {
+        Assert.Equal(0, SlashMenuView.TopFor(top: 0, selected: 8, count: 16));
+        Assert.Equal(1, SlashMenuView.TopFor(top: 0, selected: 9, count: 16));
+        Assert.Equal(4, SlashMenuView.TopFor(top: 6, selected: 4, count: 16));
+        Assert.Equal(5, SlashMenuView.TopFor(top: 5, selected: 7, count: 16));
+        // A list that became shorter is not left scrolled past its end.
+        Assert.Equal(0, SlashMenuView.TopFor(top: 7, selected: 0, count: 3));
+        Assert.Equal(7, SlashMenuView.TopFor(top: 9, selected: 15, count: 16));
+    }
+
+    [Fact]
+    public void AToggleHeadingIsAToggleWhoseFirstLineIsTheHeading() => Sta.Run(() =>
+    {
+        var harness = new EditorHarness(P("a", "Plans"));
+        harness.Caret("a", 5);
+        // A space closes the menu, so the name is typed as far as its first
+        // word and the heading chosen from what that finds.
+        harness.Type(" /toggle");
+        Assert.Equal(
+            ["Toggle", "Toggle heading 1", "Toggle heading 2", "Toggle heading 3"],
+            harness.Editor.SlashCommands.Select(command => command.Title));
+        harness.Press(Key.Down);
+        harness.Press(Key.Down);
+        harness.Press(Key.Enter);
+        // The heading keeps the block's id and words; the toggle is new.
+        Assert.Equal("toggle#n1\n  h2#a Plans ", harness.Outline);
     });
 
     [Fact]
@@ -459,6 +557,26 @@ public sealed class EditorShortcutTests
         harness.Editor.Toggle(TextMark.Italic);
         harness.Type("!!");
         Assert.Equal("[Hello world][i:!!]", Shape(harness.Editor.Document.Blocks[0].Text));
+    });
+
+    [Fact]
+    public void CtrlUUnderlinesTheSelectionAndLeavesItsOtherMarksAlone() => Sta.Run(() =>
+    {
+        var harness = new EditorHarness(P("a", "Hello world"));
+        harness.Editor.Select(EditorSelection.Text("a", 0, 5));
+        harness.Press(Key.U, ModifierKeys.Control);
+        Assert.Equal("[u:Hello][ world]", Shape(harness.Editor.Document.Blocks[0].Text));
+        // With bold as well, and off again: the other mark is left alone.
+        harness.Press(Key.B, ModifierKeys.Control);
+        Assert.Equal("[bu:Hello][ world]", Shape(harness.Editor.Document.Blocks[0].Text));
+        harness.Press(Key.U, ModifierKeys.Control);
+        Assert.Equal("[b:Hello][ world]", Shape(harness.Editor.Document.Blocks[0].Text));
+        // The Format menu and the menu on selected text do the same as the key.
+        harness.Editor.Toggle(TextMark.Underline);
+        harness.Editor.Toggle(TextMark.Bold);
+        Assert.Equal("[u:Hello][ world]", Shape(harness.Editor.Document.Blocks[0].Text));
+        // It is stored as the core stores it, and read back.
+        Assert.Contains("underline", string.Concat(harness.Editor.Document.Blocks[0].Text.InlineJson.Select(node => node.ToString())));
     });
 
     [Fact]

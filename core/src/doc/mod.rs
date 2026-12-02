@@ -15,7 +15,7 @@ pub mod markdown;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-/// A mark on a run of text: bold, italic, strike, code, or link.
+/// A mark on a run of text: bold, italic, strike, underline, code, or link.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Mark {
     #[serde(rename = "type")]

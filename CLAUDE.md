@@ -1935,9 +1935,12 @@ is on GitHub.
 
 **0.3.2 (2026-12-02): what the Mac gained in its 0.5.0 and 0.5.2, and
 the update offer that would not stop.** On the owner's word (quoted
-under Decisions). This commit is the app as it is to be released; the
-packages are built from it, so how the release went is recorded in the
-commit after it, at the very end of these notes ("0.3.2"). What changed:
+under Decisions). **The latest release is 0.3.2**:
+https://github.com/tacticalbadger/Heracles-Windows/releases/tag/v0.3.2,
+the tag `v0.3.2` at commit `0a57a0b`, build 54, with an installer, a disc
+image and an update archive for each processor, `update-feed.json` and
+`SHA256SUMS`. All of `main` is pushed, this commit included. How the
+release went is at the very end of these notes ("0.3.2"). What changed:
 
 - **The core is the Mac's at `9551e24`**, merged as described at the top
   of this file. It brings the GitHub board (`core/src/github`,
@@ -1999,12 +2002,12 @@ once. It is a new version and not files added to 0.3.0's release: the
 disc image changes, and the app gains one thing that installed copies
 need. (The session believed this repository's releases to be immutable,
 as Toolbox's are. GitHub says they are not: `immutable` is false on every
-one. The script's care about drafts costs nothing either way.) **The
-latest release is 0.3.1**:
+one. The script's care about drafts costs nothing either way.) The
+release (the latest until 0.3.2):
 https://github.com/tacticalbadger/Heracles-Windows/releases/tag/v0.3.1,
 the tag `v0.3.1` at commit `26a618d`, build 52, with an installer, a disc
 image and an update archive for each processor, `update-feed.json` and
-`SHA256SUMS`. All of `main` is pushed, this commit included. What changed:
+`SHA256SUMS`. What changed:
 
 - `tools\installer\Heracles.iss` and the installer step in `tools\build.ps1
   package` (Inno Setup 7.1.1, installed on the PC that day, per user).
@@ -2831,3 +2834,63 @@ and a fix to one belongs in the other.
   refuses to run in this account, since it will not install over and
   then remove a real copy. And the update key still has only the one
   copy, in this account: `tools\update-key.ps1 -Export <file>`.
+
+### 0.3.2: the GitHub board, and the rest of the Mac's 0.5 (2026-12-02)
+
+What the release holds, and how it was checked before the commit it was
+built from, is under "Current state". This is how the release went.
+
+- **The commit** is `0a57a0b`, the 54th, pushed to `main` before anything
+  was packaged. `git fetch origin` first: nothing was waiting.
+- **Packaged from that commit**: `tools\build.ps1 core package -Arch x64`,
+  `core package`, `feed`. Both packages are build 54; the feed is signed
+  with the key that is in the packages.
+- **Checked on both packages, before anything was sent** (x64 under
+  emulation): `check-disc` 22 each; `check-shell -Exe` 32 each;
+  `check-github` 17 each, so each package asked the real GitHub for a
+  sign-in code and was given one; `check-update`, the whole rehearsal,
+  31 each. **Not run: `check-installer`** (it refuses on this PC now, see
+  "Current state"), and `check-input` on the packages (it was run on the
+  dev build, 27 checks, the same day).
+- **Published** with `tools\publish.ps1` after a dry run that would
+  refuse nothing: a draft, eight files, published under `v0.3.2`, and the
+  feed read back from `releases/latest/download/update-feed.json`, the
+  same bytes as the one that was built. No upload broke off.
+- **Read back from GitHub with no credential**: `releases/latest` is
+  `v0.3.2`, not a draft, not a pre-release; the tag is on `0a57a0b`; the
+  SHA-256 GitHub gives for each of the eight files is the local file's;
+  the installers, an image and an archive answer at their `v0.3.2`
+  addresses with the right lengths; the notes arrived as written.
+  **One thing was off, on GitHub's side** (its status page reported a
+  partial outage that hour): for some minutes after
+  publishing, the list of releases (`/releases`) still began with
+  `v0.3.1`, while `releases/latest` and `releases/tags/v0.3.2` both gave
+  the new one. Installed copies read `releases/latest`, so nothing
+  depended on it. If a release ever seems missing from that list, ask for
+  it by its tag before believing it.
+- **Then copies took the published update**
+  (`check-published-update.ps1 -From 0.3.1`, 11 checks, on both
+  processors): the released 0.3.1 package, unchanged, on a test library,
+  was offered 0.3.2 with its notes, fetched the archive from GitHub,
+  installed it through its own window and its own Exit, came back as
+  0.3.2, file for file what was published, and was offered nothing when
+  it looked again. That copy's library was made by 0.3.1 (an empty one,
+  as a first start makes it), so this is also
+  **the first time a library of the old form was taken to the new one by
+  an update**: it opened.
+- The packages on this machine are the released ones of 0.3.2 (build 54),
+  0.3.1 and 0.3.0, under `build\release`.
+- **For the owner, from this release**:
+  - **The copy installed on this PC is 0.3.1 and will be offered 0.3.2**
+    by its daily look. That is the first update of a real copy on a real
+    library. When it has installed, the library is in the new form, and
+    0.3.1 will no longer open it.
+  - **Connect the GitHub board once, by hand** ("Not verified" says what
+    to try): no session can sign in.
+  - The fix to the update offer is in 0.3.2, so it is the update *after*
+    this one that shows it: 0.3.1 still offers a fetched update again
+    each day until it is quit.
+  - Still open from before: the update key has one copy, in this account
+    (`tools\update-key.ps1 -Export <file>`); Inno Setup's licence
+    question; and `check-installer.ps1` needs an installer twin, or
+    another account, before the next release.

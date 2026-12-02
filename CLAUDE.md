@@ -2121,10 +2121,14 @@ is on GitHub.
 
 **0.3.3 (2026-12-02, later the same day as 0.3.2): panes arranged by
 dragging, the Mac's 0.5.3.** On the owner's word (quoted under
-Decisions). **This commit is what 0.3.3 is built from**; how the release
-went is in the commit after it and at the very end of these notes
-("0.3.3"). What changed, all of it in the app (the core is untouched: the
-Mac's 0.5.3 changed nothing in it):
+Decisions). **The latest release is 0.3.3**:
+https://github.com/tacticalbadger/Heracles-Windows/releases/tag/v0.3.3,
+the tag `v0.3.3` at commit `4c27b8d`, build 56, with an installer, a disc
+image and an update archive for each processor, `update-feed.json` and
+`SHA256SUMS`. All of `main` is pushed, this commit included. How the
+release went is at the very end of these notes ("0.3.3"). What changed,
+all of it in the app (the core is untouched: the Mac's 0.5.3 changed
+nothing in it):
 
 - **The tree takes a drop** (`Workspaces\PaneTree.cs`): `PaneDrag` (a tab
   or a pane), `PaneDropPlace` (among a pane's tabs, or beside a pane or a
@@ -3130,3 +3134,62 @@ built from, is under "Current state". This is how the release went.
     (`tools\update-key.ps1 -Export <file>`); Inno Setup's licence
     question; and `check-installer.ps1` needs an installer twin, or
     another account, before the next release.
+
+### 0.3.3: panes arranged by dragging (2026-12-02)
+
+What the release holds, and how it was checked before the commit it was
+built from, is under "Current state". This is how the release went.
+
+- **The commit** is `4c27b8d`, the 56th, pushed to `main` before anything
+  was packaged. `git fetch origin` first, here and in the Mac's clone:
+  nothing was waiting here, and the Mac's had its eleven commits.
+- **Packaged from that commit**: `tools\build.ps1 core package -Arch x64`,
+  `core package`, `feed`. Both packages are build 56 (under a minute
+  each: the core had not changed and was not compiled again).
+- **Checked on both packages, before anything was sent** (x64 under
+  emulation): `check-disc` 22 each; `check-shell -Exe` 32 each;
+  `check-github` 17 each; `check-update`, the whole rehearsal, 31 each;
+  and, new for this release because dragging is what it is,
+  **`check-input -Exe` on both packages, 33 each, with the real mouse and
+  keyboard**. Not run: `check-installer` (it still refuses on this PC;
+  `Heracles.iss` is unchanged since 0.3.1).
+- **Published** with `tools\publish.ps1` after a dry run that would
+  refuse nothing: a draft, eight files, published under `v0.3.3`, the
+  feed read back from `releases/latest/download/update-feed.json`.
+  Eleven and a half minutes. **One upload broke off** (the x64 image,
+  "the underlying connection was closed") **and the script sent it again
+  by itself**, in the same run: the first time that has happened here.
+  Carrying on with a draft in a second run is still untried in this
+  repository.
+- **Read back from GitHub with no credential**: `releases/latest` is
+  `v0.3.3`, "Heracles 0.3.3", not a draft, not a pre-release; the tag is
+  on `4c27b8d`; the SHA-256 and the length GitHub gives for each of the
+  eight files are the local file's; the notes arrived as written.
+- **Then copies took the published update**
+  (`check-published-update.ps1`, 11 checks each time, on both
+  processors): `-From 0.3.2`, and `-From 0.3.0`, since a copy of 0.3.0
+  that has not updated yet now goes straight to 0.3.3, past a library
+  change (0.3.2's) on the way. Each released package, unchanged, on a
+  test library, was offered 0.3.3, fetched it from GitHub, installed it
+  and came back as it, file for file. (Earlier the same day, before
+  0.3.3 was out, `-From 0.3.0` had taken 0.3.2 the same way: one of the
+  owner's users was about to.)
+- The packages on this machine are the released ones of 0.3.3 (build 56),
+  0.3.2, 0.3.1 and 0.3.0, under `build\release`.
+- **For the owner, from this release**:
+  - **The copy installed on this PC is 0.3.2** (it took that update by
+    itself earlier in the day: "Installed apps" says 0.3.2, and its
+    library was written that afternoon), and will be offered 0.3.3 by
+    its daily look, or from Help ▸ Check for Updates.
+  - **Drag a pane by hand once**: the grip is the four arrows at the
+    start of a row of tabs, there when the window has two panes or more.
+    A script's mouse has done it; a person's has not.
+  - **This PC's clock is being set forward and back by 7 min 19 s every
+    eight or nine minutes** ("Dev machine" has the figure and how to see
+    it). It is what failed a test in two of five runs. Worth a look by
+    whoever looks after the PC's time.
+  - Still open from before: connecting the GitHub board by hand; the
+    update key's one copy; Inno Setup's licence question; and
+    `check-installer.ps1`, which needs an installer twin or another
+    account. Two releases have now gone out with their installers
+    compiled and not run.

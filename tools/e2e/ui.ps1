@@ -13,7 +13,7 @@
         tools\e2e\ui.ps1 click   -Id ... | -Name ... [-Right] [-Double]  real mouse click on its centre
         tools\e2e\ui.ps1 clickat -X <px> -Y <px> [-Right] [-Double]      relative to the main window
         tools\e2e\ui.ps1 drag    -X <px> -Y <px> -ToX <px> -ToY <px>      relative to the main window
-        tools\e2e\ui.ps1 dragto  -Id <from> -ToId <to> [-ToX <px>] [-ToY <px>]   real drag from the middle of one element to the middle of another, plus an offset
+        tools\e2e\ui.ps1 dragto  -Id <from> -ToId <to> [-ToX <px>] [-ToY <px>] [-Hold <ms>]   real drag from the middle of one element to the middle of another, plus an offset; held there before it is let go (0.3 s unless said)
         tools\e2e\ui.ps1 keys    -Keys '<SendKeys syntax>'               e.g. '^+{]}' for Ctrl+Shift+]
         tools\e2e\ui.ps1 text    -Text 'echo hello'                      typed literally
         tools\e2e\ui.ps1 foreground
@@ -39,6 +39,7 @@ param(
     [int]$Y,
     [int]$ToX,
     [int]$ToY,
+    [int]$Hold = 300,
     [switch]$Right,
     [switch]$Double
 )
@@ -392,7 +393,7 @@ switch ($Action) {
             [HeraclesE2E.Input]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
             Start-Sleep -Milliseconds 25
         }
-        Start-Sleep -Milliseconds 300
+        Start-Sleep -Milliseconds $Hold
         [HeraclesE2E.Input]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
         Write-Host "dragged $Id -> $ToId"
     }

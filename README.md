@@ -21,7 +21,7 @@ The native app is a preview. Builds are published on the [releases page](https:/
 ## Features
 
 - **Notebooks, sections and pages** in a sidebar, nested as deep as you like, with favorites, archive and trash. Trashing, restoring and deleting apply to a page and everything under it. The sidebar is arranged by dragging: a note between two rows or onto the row it should go inside, a notebook by its heading among the notebooks.
-- **Panes and tabs.** Split a window right or down, drag the dividers, and drag tabs between panes. Each window remembers its layout, and any number of windows can be open on the same library.
+- **Panes and tabs.** Split a window on any side, drag the dividers, and arrange the panes by dragging: a pane by the grip at the start of its row of tabs, or a tab by itself, onto any side of any pane, onto the side of a whole group of panes, or into another pane's tabs. Nothing limits how many panes there are, how deep they are split, or which way. Each window remembers its layout, and any number of windows can be open on the same library.
 - **Block editor.** Headings, lists, task lists, quotes, callouts, toggles, headings that fold what is under them, code blocks, images and column layouts, with the editor's own undo.
 - **Markdown as you type**, a slash menu of blocks that finds a block by the other words for it as well ("fold", "line", "checkbox"), and a Format menu with the usual shortcuts, underline among them.
 - **Blocks you can pick up.** Each block has a handle to drag it, make columns with it, duplicate it, turn it into another kind of block, or copy a link to it. Whole blocks can be selected, copied and moved together.

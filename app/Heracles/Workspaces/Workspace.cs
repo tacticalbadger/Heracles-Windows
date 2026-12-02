@@ -104,6 +104,80 @@ internal sealed class Workspace
 
     public void DidReveal(string noteId) => reveals.Remove(noteId);
 
+    // Dragging panes and tabs
+
+    /// <summary>
+    /// The pane or the tab being dragged over this window's panes, while one
+    /// is. The panes are covered by what takes the drop for exactly as long
+    /// as this is set, so it must never be left set: whoever begins a drag
+    /// ends it, whatever became of it (the system's drag returns when it is
+    /// over, dropped or not).
+    /// </summary>
+    public PaneDrag? PaneDrag { get; private set; }
+
+    /// <summary>Where it would land if it were let go now, which the panes tint.</summary>
+    public PaneDropPlace? PaneDropPlace { get; private set; }
+
+    /// <summary>A drag began or ended, or the place under it changed.</summary>
+    public event Action? PaneDragChanged;
+
+    public void BeginPaneDrag(PaneDrag drag)
+    {
+        PaneDrag = drag;
+        PaneDropPlace = null;
+        PaneDragChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// The pointer is over a place. Returns whether what is dragged may land
+    /// there, and shows the place if so. With no drag of this window's in
+    /// flight, nothing may: a tab of another window is not this one's to move.
+    /// </summary>
+    public bool HoverPaneDrag(PaneDropPlace place)
+    {
+        if (PaneDrag is not { } drag || !Tree.Accepts(drag, place))
+        {
+            Show(null);
+            return false;
+        }
+        Show(place);
+        return true;
+    }
+
+    /// <summary>The pointer has left a place. If another was entered first, that one stays shown.</summary>
+    public void LeavePaneDrop(PaneDropPlace place)
+    {
+        if (PaneDropPlace == place) Show(null);
+    }
+
+    /// <summary>
+    /// What is dragged was let go at a place. The drag is over whether or not
+    /// it could land there.
+    /// </summary>
+    public bool DropPaneDrag(PaneDropPlace place)
+    {
+        if (PaneDrag is not { } drag) return false;
+        EndPaneDrag();
+        if (Tree.Dropped(drag, place) is not { } next) return false;
+        Tree = next;
+        return true;
+    }
+
+    public void EndPaneDrag()
+    {
+        if (PaneDrag is null && PaneDropPlace is null) return;
+        PaneDrag = null;
+        PaneDropPlace = null;
+        PaneDragChanged?.Invoke();
+    }
+
+    private void Show(PaneDropPlace? place)
+    {
+        if (PaneDropPlace == place) return;
+        PaneDropPlace = place;
+        PaneDragChanged?.Invoke();
+    }
+
     // Creating
 
     /// <summary>

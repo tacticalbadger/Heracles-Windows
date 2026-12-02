@@ -20,6 +20,79 @@ internal enum SplitTarget
     Up,
 }
 
+internal static class SplitTargets
+{
+    /// <summary>The way a split runs that has a pane on this side of another.</summary>
+    public static SplitAxis Axis(this SplitTarget side) =>
+        side is SplitTarget.Right or SplitTarget.Left ? SplitAxis.Horizontal : SplitAxis.Vertical;
+
+    /// <summary>Whether a pane on this side comes after the one it is beside.</summary>
+    public static bool ComesAfter(this SplitTarget side) => side is SplitTarget.Right or SplitTarget.Down;
+}
+
+/// <summary>
+/// What is picked up to be put somewhere else: one tab, or a pane with every
+/// tab in it.
+/// </summary>
+internal abstract record PaneDrag(string LeafId)
+{
+    /// <summary>One tab of the pane it is dragged from.</summary>
+    public sealed record Tab(string LeafId, string NoteId) : PaneDrag(LeafId);
+
+    /// <summary>A whole pane.</summary>
+    public sealed record Pane(string LeafId) : PaneDrag(LeafId);
+
+    /// <summary>The name a dragged pane goes under. A tab keeps its own (<see cref="TabDrag.Format"/>).</summary>
+    public const string PaneFormat = "Heracles.Pane";
+
+    private const string PanePrefix = "heracles-pane:";
+
+    /// <summary>What is dragged, as text. A tab reads as it always did (see <see cref="TabDrag"/>).</summary>
+    public string Text => this switch
+    {
+        Tab tab => new TabDrag(tab.LeafId, tab.NoteId).Text,
+        _ => PanePrefix + LeafId,
+    };
+
+    public static PaneDrag? Parse(string? text)
+    {
+        if (TabDrag.Parse(text) is { } tab) return new Tab(tab.LeafId, tab.NoteId);
+        if (text is not null && text.StartsWith(PanePrefix, StringComparison.Ordinal) && text.Length > PanePrefix.Length)
+        {
+            return new Pane(text[PanePrefix.Length..]);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// What is handed to the system when the drag begins. Under a name of
+    /// its own and not as text, as a tab is: a text box takes any text let
+    /// go over it for itself.
+    /// </summary>
+    public IDataObject Data() => new DataObject(this is Tab ? TabDrag.Format : PaneFormat, Text);
+
+    /// <summary>The tab or the pane in what was dragged here, or null when it is something else.</summary>
+    public static PaneDrag? From(IDataObject data)
+    {
+        if (data.GetDataPresent(TabDrag.Format)) return Parse(data.GetData(TabDrag.Format) as string) as Tab;
+        if (data.GetDataPresent(PaneFormat)) return Parse(data.GetData(PaneFormat) as string) as Pane;
+        return null;
+    }
+}
+
+/// <summary>Where something dragged would land.</summary>
+internal abstract record PaneDropPlace
+{
+    /// <summary>Among a pane's tabs: at a place in the row, or at its end.</summary>
+    public sealed record Tabs(string LeafId, int? Index = null) : PaneDropPlace;
+
+    /// <summary>
+    /// In a pane of its own on one side of a pane, or of a split and so of
+    /// every pane in it.
+    /// </summary>
+    public sealed record Beside(string NodeId, SplitTarget Side) : PaneDropPlace;
+}
+
 internal abstract record PaneNode(string Id);
 
 /// <summary>One pane: an ordered row of tabs, each a note, with one showing.</summary>
@@ -44,7 +117,36 @@ internal sealed record PaneLeaf(string Id, ImmutableArray<string> Tabs, string? 
 
 /// <summary>Panes sharing a space, each with a share of it. The shares add up to 1.</summary>
 internal sealed record PaneSplit(string Id, SplitAxis Axis, ImmutableArray<PaneNode> Children, ImmutableArray<double> Ratios)
-    : PaneNode(Id);
+    : PaneNode(Id)
+{
+    /// <summary>
+    /// No pane is dragged smaller than this share of its split, while the two
+    /// panes beside the divider have room for it.
+    /// </summary>
+    public const double SmallestShare = 0.12;
+
+    /// <summary>
+    /// The shares after the divider that follows child <paramref name="divider"/>
+    /// is dragged by <paramref name="moved"/>, a share of the split. The two
+    /// panes beside it trade room, and the rest keep theirs. Where the two
+    /// have little between them, as in a row of many, the least is a quarter
+    /// of what they have.
+    /// </summary>
+    public static IReadOnlyList<double> Resized(IReadOnlyList<double> ratios, int divider, double moved)
+    {
+        if (divider < 0 || divider + 1 >= ratios.Count) return ratios;
+        var pair = ratios[divider] + ratios[divider + 1];
+        var least = Math.Min(SmallestShare, pair / 4);
+        var resized = ratios.ToArray();
+        resized[divider] = Math.Min(Math.Max(ratios[divider] + moved, least), pair - least);
+        resized[divider + 1] = pair - resized[divider];
+        return resized;
+    }
+
+    /// <summary>A share for each child, whatever was stored.</summary>
+    public ImmutableArray<double> Shares =>
+        Ratios.Length == Children.Length ? Ratios : [.. Enumerable.Repeat(1.0 / Math.Max(Children.Length, 1), Children.Length)];
+}
 
 /// <summary>
 /// One window's panes. A value: every change makes a new tree, which is what
@@ -114,11 +216,9 @@ internal sealed class PaneTree
     public PaneTree Split(string leafId, SplitTarget target, string? noteId, out string newLeafId)
     {
         var added = PaneLeaf.Create(noteId);
-        var axis = target is SplitTarget.Right or SplitTarget.Left ? SplitAxis.Horizontal : SplitAxis.Vertical;
-        var comesAfter = target is SplitTarget.Right or SplitTarget.Down;
         var root = Replacing(leafId, Root, existing => new PaneSplit(
-            Guid.NewGuid().ToString(), axis,
-            comesAfter ? [existing, added] : [added, existing],
+            Guid.NewGuid().ToString(), target.Axis(),
+            target.ComesAfter() ? [existing, added] : [added, existing],
             [0.5, 0.5]));
         newLeafId = added.Id;
         // If the pane to split was not there, nothing was added and the focus stays.
@@ -175,6 +275,189 @@ internal sealed class PaneTree
         });
         if (sourceId != destinationId && moved.Leaf(sourceId)?.Tabs.IsEmpty == true) moved = moved.CloseLeaf(sourceId);
         return moved.Focus(destinationId);
+    }
+
+    // Dragging
+
+    /// <summary>
+    /// Whether something dragged may be let go at a place: whether that can
+    /// be done, and would leave the panes arranged any differently.
+    /// </summary>
+    public bool Accepts(PaneDrag drag, PaneDropPlace place) => Dropped(drag, place) is not null;
+
+    /// <summary>
+    /// The tree after a tab or a pane is put where it was let go, with the
+    /// focus on it. Null when the drop cannot be done or would change nothing.
+    /// </summary>
+    public PaneTree? Dropped(PaneDrag drag, PaneDropPlace place)
+    {
+        PaneTree next;
+        switch (drag, place)
+        {
+            case (PaneDrag.Tab tab, PaneDropPlace.Tabs tabs):
+                next = MoveTab(tab.NoteId, tab.LeafId, tabs.LeafId, tabs.Index ?? int.MaxValue);
+                break;
+
+            case (PaneDrag.Tab tab, PaneDropPlace.Beside beside):
+            {
+                if (Leaf(tab.LeafId)?.Tabs.Contains(tab.NoteId) != true || PathTo(beside.NodeId, Root) is null) return null;
+                var added = PaneLeaf.Create(tab.NoteId);
+                next = new PaneTree(Inserting(added, beside.NodeId, beside.Side, Root), FocusedLeafId)
+                    .Update(tab.LeafId, leaf => leaf.Close(tab.NoteId));
+                if (next.Leaf(tab.LeafId)?.Tabs.IsEmpty == true) next = next.CloseLeaf(tab.LeafId);
+                next = next.Focus(added.Id);
+                break;
+            }
+
+            case (PaneDrag.Pane pane, PaneDropPlace.Tabs tabs):
+            {
+                if (pane.LeafId == tabs.LeafId || Leaf(pane.LeafId) is not { } moved || Leaf(tabs.LeafId) is null) return null;
+                next = Update(tabs.LeafId, leaf =>
+                {
+                    // A note both panes had is there once, where the dragged pane's tabs go.
+                    var kept = leaf.Tabs.RemoveAll(moved.Tabs.Contains);
+                    var joined = kept.InsertRange(Math.Min(Math.Max(tabs.Index ?? kept.Length, 0), kept.Length), moved.Tabs);
+                    var showing = moved.ActiveTab ?? (leaf.ActiveTab is { } was && joined.Contains(was) ? was : joined.LastOrDefault());
+                    return leaf with { Tabs = joined, ActiveTab = showing };
+                }).CloseLeaf(pane.LeafId).Focus(tabs.LeafId);
+                break;
+            }
+
+            case (PaneDrag.Pane pane, PaneDropPlace.Beside beside):
+            {
+                if (Leaf(pane.LeafId) is not { } moved || PathTo(beside.NodeId, Root) is null) return null;
+                // It goes in under another name before it is taken out, so that
+                // what it is put beside is still there to be found: a split it
+                // is the second pane of is gone the moment it leaves.
+                var standIn = moved with { Id = Guid.NewGuid().ToString() };
+                var root = Inserting(standIn, beside.NodeId, beside.Side, Root);
+                root = Pruning(root, leaf => leaf.Id == pane.LeafId ? null : leaf) ?? PaneLeaf.Create();
+                root = Replacing(standIn.Id, root, leaf => leaf with { Id = pane.LeafId });
+                next = new PaneTree(root, pane.LeafId);
+                // Moved along the row it was in, it changes places and nothing
+                // changes size.
+                if (ParentOf(pane.LeafId, Root) is { } before && ParentOf(pane.LeafId, next.Root) is { } after && before.Id == after.Id)
+                {
+                    var had = new Dictionary<string, double>();
+                    var shares = before.Shares;
+                    for (var index = 0; index < before.Children.Length; index++) had.TryAdd(before.Children[index].Id, shares[index]);
+                    if (after.Children.All(child => had.ContainsKey(child.Id)))
+                    {
+                        next = next.SetRatios(after.Id, [.. after.Children.Select(child => had[child.Id])]);
+                    }
+                }
+                break;
+            }
+
+            default:
+                return null;
+        }
+        return SameArrangement(next.Root, Root) ? null : next;
+    }
+
+    /// <summary>
+    /// The pane's own id, then the id of each split whose edge on that side is
+    /// the pane's edge too and which would hold something put beside it there
+    /// as a whole: the nearest first, the outermost last. A split that runs
+    /// along that side is passed over, since beside it is only the end of its
+    /// own row.
+    /// </summary>
+    public IReadOnlyList<string> Groups(string leafId, SplitTarget side)
+    {
+        if (PathTo(leafId, Root) is not { } path || path[^1] is not PaneLeaf) return [];
+        var ids = new List<string> { leafId };
+        var inner = leafId;
+        for (var index = path.Count - 2; index >= 0; index--)
+        {
+            if (path[index] is not PaneSplit split) break;
+            if (split.Axis == side.Axis())
+            {
+                // Only the pane at that end of the row reaches the row's edge.
+                var end = side.ComesAfter() ? split.Children[^1] : split.Children[0];
+                if (end.Id != inner) break;
+            }
+            else
+            {
+                ids.Add(split.Id);
+            }
+            inner = split.Id;
+        }
+        return ids;
+    }
+
+    /// <summary>
+    /// Whether two trees have the same things in the same places, leaving out
+    /// how much room each pane has and what the panes and splits are called.
+    /// </summary>
+    private static bool SameArrangement(PaneNode one, PaneNode other) => (one, other) switch
+    {
+        (PaneLeaf a, PaneLeaf b) => a.ActiveTab == b.ActiveTab && a.Tabs.SequenceEqual(b.Tabs),
+        (PaneSplit a, PaneSplit b) => a.Axis == b.Axis && a.Children.Length == b.Children.Length
+            && a.Children.Zip(b.Children).All(pair => SameArrangement(pair.First, pair.Second)),
+        _ => false,
+    };
+
+    /// <summary>The nodes from the root down to the one with this id.</summary>
+    private static IReadOnlyList<PaneNode>? PathTo(string id, PaneNode node)
+    {
+        if (node.Id == id) return [node];
+        if (node is not PaneSplit split) return null;
+        foreach (var child in split.Children)
+        {
+            if (PathTo(id, child) is { } rest) return [node, .. rest];
+        }
+        return null;
+    }
+
+    /// <summary>The split a pane or a split is directly in.</summary>
+    private static PaneSplit? ParentOf(string id, PaneNode root) =>
+        PathTo(id, root) is { Count: > 1 } path ? path[^2] as PaneSplit : null;
+
+    /// <summary>
+    /// Put a pane on one side of a pane or a split. In a row that runs the way
+    /// it is put, it is one more in the row. Anywhere else, the two make a
+    /// split of their own, in halves.
+    /// </summary>
+    private static PaneNode Inserting(PaneNode added, string nodeId, SplitTarget side, PaneNode node)
+    {
+        if (node.Id == nodeId)
+        {
+            // A row asked to take one at its end: an even share of it.
+            if (node is PaneSplit row && row.Axis == side.Axis())
+            {
+                var share = 1.0 / (row.Children.Length + 1);
+                var end = side.ComesAfter() ? row.Children.Length : 0;
+                return row with
+                {
+                    Children = row.Children.Insert(end, added),
+                    Ratios = row.Shares.Select(ratio => ratio * (1 - share)).ToImmutableArray().Insert(end, share),
+                };
+            }
+            return new PaneSplit(Guid.NewGuid().ToString(), side.Axis(), side.ComesAfter() ? [node, added] : [added, node], [0.5, 0.5]);
+        }
+        if (node is not PaneSplit split) return node;
+        var index = split.Axis == side.Axis() ? IndexOfChild(split, nodeId) : -1;
+        if (index >= 0)
+        {
+            // Beside one of a row: next to it, with half of its room.
+            var half = split.Shares[index] / 2;
+            var place = side.ComesAfter() ? index + 1 : index;
+            return split with
+            {
+                Children = split.Children.Insert(place, added),
+                Ratios = split.Shares.SetItem(index, half).Insert(place, half),
+            };
+        }
+        return split with { Children = [.. split.Children.Select(child => Inserting(added, nodeId, side, child))] };
+    }
+
+    private static int IndexOfChild(PaneSplit split, string id)
+    {
+        for (var index = 0; index < split.Children.Length; index++)
+        {
+            if (split.Children[index].Id == id) return index;
+        }
+        return -1;
     }
 
     // Helpers

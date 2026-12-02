@@ -11,17 +11,31 @@ namespace Heracles.Workspaces;
 /// One pane: a strip of tabs, and under it the note that is showing, or a
 /// line saying none is. It is kept for as long as the pane exists and updated
 /// in place, so what is being typed in it survives changes elsewhere.
+///
+/// A tab is picked up by itself, and the pane, with every tab in it, by the
+/// grip at the start of the strip, which is there when the window has more
+/// than one pane. Either is let go on a row of tabs, or over a pane's note,
+/// where <see cref="PaneDropView"/> takes it.
 /// </summary>
 internal sealed class PaneLeafView : DockPanel
 {
+    // Symbols of the system's icon font, written as numbers: they are
+    // characters an editor does not show, and a tool that rewrites this file
+    // can lose one without it showing (see the notes).
+    private static readonly string PageGlyph = ((char)0xE8A5).ToString();
+    private static readonly string CloseGlyph = ((char)0xE711).ToString();
+
     private readonly AppModel model;
     private readonly Workspace workspace;
     private readonly string leafId;
     private readonly Border strip;
+    private readonly Landmark grip;
     private readonly StackPanel tabs;
     private readonly ContentControl content;
+    private readonly PaneDropView drops;
     private NoteDetailView? detail;
     private Point? pressedAt;
+    private Point? gripPressedAt;
 
     protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new LandmarkPeer(this);
 
@@ -33,26 +47,35 @@ internal sealed class PaneLeafView : DockPanel
         this.Id("Pane:" + leafId);
 
         tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 4, 8, 4) };
+        grip = Grip();
+        var row = new DockPanel();
+        SetDock(grip, Dock.Left);
+        row.Children.Add(grip);
+        row.Children.Add(new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = tabs,
+        });
         strip = new Border
         {
             BorderThickness = new Thickness(0, 0, 0, 1),
             AllowDrop = true,
-            Child = new ScrollViewer
-            {
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Content = tabs,
-            },
+            Child = row,
         };
         strip.BorderBrush = Ui.Hairline;
-        // Dropped past the last tab: it goes to the end.
-        strip.Drop += (_, e) => DropTab(e, int.MaxValue);
-        strip.DragOver += AllowTabs;
+        // Let go past the last tab: it goes to the end.
+        TakeDrops(strip, null);
         SetDock(strip, Dock.Top);
         Children.Add(strip);
 
+        // The note, and over it what takes a pane or a tab let go there.
         content = new ContentControl { Focusable = false };
-        Children.Add(content);
+        drops = new PaneDropView(workspace, leafId);
+        var under = new Grid();
+        under.Children.Add(content);
+        under.Children.Add(drops);
+        Children.Add(under);
 
         // A click anywhere in a pane makes it the one the next note opens in.
         PreviewMouseDown += (_, _) => workspace.Tree = workspace.Tree.Focus(leafId);
@@ -68,7 +91,10 @@ internal sealed class PaneLeafView : DockPanel
         {
             if (model.Library.Note(leaf.Tabs[index]) is { } tabNote) tabs.Children.Add(Tab(leaf, tabNote, index, several));
         }
-        strip.Visibility = leaf.Tabs.IsEmpty ? Visibility.Collapsed : Visibility.Visible;
+        // A pane with no tabs still has the row when it has neighbours: the
+        // grip it is moved by is there.
+        grip.Visibility = several ? Visibility.Visible : Visibility.Collapsed;
+        strip.Visibility = leaf.Tabs.IsEmpty && !several ? Visibility.Collapsed : Visibility.Visible;
         // The focused pane's strip is tinted when there is more than one pane.
         strip.Background = focused && several ? Ui.Accent(0.10) : Brushes.Transparent;
 
@@ -98,6 +124,25 @@ internal sealed class PaneLeafView : DockPanel
     /// <summary>The editor of the note this pane is showing, if it is showing one that has an editor.</summary>
     public Heracles.Editor.BlockEditorController? Editor => detail?.Editor;
 
+    /// <summary>
+    /// Whether the note is covered by what takes a pane or a tab let go over
+    /// it. Only while one is being dragged in this window: covered, the note
+    /// takes no clicks.
+    /// </summary>
+    public bool IsTakingDrops
+    {
+        get => drops.IsTaking;
+        set => drops.IsTaking = value;
+    }
+
+    /// <summary>What lies over the note for a drag.</summary>
+    internal PaneDropView Drops => drops;
+
+    /// <summary>Whether the row of tabs is showing, and whether the grip at its start is.</summary>
+    internal bool ShowsTabRow => strip.Visibility == Visibility.Visible;
+
+    internal bool ShowsGrip => grip.Visibility == Visibility.Visible;
+
     /// <summary>The pane is going: what was typed in it and not yet saved is saved now.</summary>
     public void Close()
     {
@@ -108,11 +153,72 @@ internal sealed class PaneLeafView : DockPanel
     private FrameworkElement Empty()
     {
         var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0.7 };
-        panel.Children.Add(Ui.Glyph("", 36));
+        panel.Children.Add(Ui.Glyph(PageGlyph, 36));
         panel.Children.Add(new TextBlock { Text = "No Note Open", FontSize = 18, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 4) });
         panel.Children.Add(new TextBlock { Text = "Choose a note in the sidebar, or press Ctrl+K to find one.", HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
         // The whole pane takes the click, not only the words.
         return new Landmark { Background = Brushes.Transparent, Child = panel }.Id("EmptyPane:" + leafId).Named("No Note Open");
+    }
+
+    /// <summary>
+    /// What the pane is picked up by, with every tab in it. It shows only
+    /// when there is somewhere else for the pane to go.
+    /// </summary>
+    private Landmark Grip()
+    {
+        var symbol = Ui.Glyph(PaneGrip.Glyph, 12);
+        symbol.Opacity = 0.6;
+        var handle = new Landmark
+        {
+            // All of it is the grip, not only the symbol's own strokes.
+            Background = Brushes.Transparent,
+            Width = 22,
+            MinHeight = 24,
+            Margin = new Thickness(6, 0, 0, 0),
+            Cursor = Cursors.SizeAll,
+            ToolTip = PaneGrip.Tip,
+            Child = symbol,
+            Visibility = Visibility.Collapsed,
+        }.Id("PaneGrip:" + leafId).Named(PaneGrip.Name);
+
+        // The grip is small, and a quick hand is out of it before the mouse
+        // has moved far enough to count as a drag: it keeps the mouse from
+        // the press on.
+        handle.MouseLeftButtonDown += (_, e) =>
+        {
+            gripPressedAt = e.GetPosition(this);
+            handle.CaptureMouse();
+            e.Handled = true;
+        };
+        handle.MouseLeftButtonUp += (_, _) =>
+        {
+            gripPressedAt = null;
+            handle.ReleaseMouseCapture();
+        };
+        handle.MouseMove += (_, e) =>
+        {
+            if (gripPressedAt is not { } start || e.LeftButton != MouseButtonState.Pressed) return;
+            if (!MovedFarEnough(e.GetPosition(this) - start)) return;
+            gripPressedAt = null;
+            handle.ReleaseMouseCapture();
+            Carry(new PaneDrag.Pane(leafId), handle);
+        };
+        return handle;
+    }
+
+    private static bool MovedFarEnough(Vector moved) =>
+        Math.Abs(moved.X) >= SystemParameters.MinimumHorizontalDragDistance || Math.Abs(moved.Y) >= SystemParameters.MinimumVerticalDragDistance;
+
+    /// <summary>
+    /// A drag begins: the window is told what is dragged, so that its panes
+    /// can take it, and is told again when the drag is over, wherever it was
+    /// let go. The system's drag returns only then.
+    /// </summary>
+    private void Carry(PaneDrag drag, DependencyObject from)
+    {
+        workspace.BeginPaneDrag(drag);
+        try { DragDrop.DoDragDrop(from, drag.Data(), DragDropEffects.Move); }
+        finally { workspace.EndPaneDrag(); }
     }
 
     private FrameworkElement Tab(PaneLeaf leaf, Note note, int index, bool several)
@@ -128,7 +234,7 @@ internal sealed class PaneLeafView : DockPanel
 
         var open = Ui.QuietButton(label, () => workspace.Tree = workspace.Tree.Activate(note.Id, leafId), note.DisplayTitle().Length > 28 ? note.DisplayTitle()[..Math.Min(200, note.DisplayTitle().Length)] : null)
             .Id($"Tab:{leafId}:{note.Id}").Named(note.DisplayTitle());
-        var close = Ui.QuietButton(Ui.Glyph("", 8), () => workspace.Tree = workspace.Tree.CloseTab(note.Id, leafId), "Close tab")
+        var close = Ui.QuietButton(Ui.Glyph(CloseGlyph, 8), () => workspace.Tree = workspace.Tree.CloseTab(note.Id, leafId), "Close tab")
             .Id($"TabClose:{leafId}:{note.Id}").Named("Close " + note.DisplayTitle());
         close.Opacity = 0.6;
 
@@ -148,6 +254,8 @@ internal sealed class PaneLeafView : DockPanel
         var menu = new ContextMenu();
         menu.Items.Add(Ui.Item("Split Right", () => workspace.Tree = workspace.Tree.Split(leafId, SplitTarget.Right, note.Id, out _)));
         menu.Items.Add(Ui.Item("Split Down", () => workspace.Tree = workspace.Tree.Split(leafId, SplitTarget.Down, note.Id, out _)));
+        menu.Items.Add(Ui.Item("Split Left", () => workspace.Tree = workspace.Tree.Split(leafId, SplitTarget.Left, note.Id, out _)));
+        menu.Items.Add(Ui.Item("Split Up", () => workspace.Tree = workspace.Tree.Split(leafId, SplitTarget.Up, note.Id, out _)));
         menu.Items.Add(new Separator());
         menu.Items.Add(Ui.Item("Close Tab", () => workspace.Tree = workspace.Tree.CloseTab(note.Id, leafId)));
         menu.Items.Add(Ui.Item("Close Other Tabs", () =>
@@ -165,28 +273,38 @@ internal sealed class PaneLeafView : DockPanel
         open.PreviewMouseMove += (_, e) =>
         {
             if (pressedAt is not { } start || e.LeftButton != MouseButtonState.Pressed) return;
-            var moved = e.GetPosition(this) - start;
-            if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            if (!MovedFarEnough(e.GetPosition(this) - start)) return;
             pressedAt = null;
-            DragDrop.DoDragDrop(open, new TabDrag(leafId, note.Id).Data(), DragDropEffects.Move);
+            Carry(new PaneDrag.Tab(leafId, note.Id), open);
         };
-        tab.DragOver += AllowTabs;
-        tab.Drop += (_, e) => DropTab(e, index);
+        // Let go on a tab: it goes before that tab.
+        TakeDrops(tab, index);
         return tab;
     }
 
-    private static TabDrag? Dragged(DragEventArgs e) => TabDrag.From(e.Data);
-
-    private static void AllowTabs(object sender, DragEventArgs e)
+    /// <summary>
+    /// A part of the row of tabs takes what is let go on it: on a tab, at
+    /// that tab's place; elsewhere in the row, at the end.
+    /// </summary>
+    private void TakeDrops(UIElement part, int? index)
     {
-        e.Effects = Dragged(e) is null ? DragDropEffects.None : DragDropEffects.Move;
-        e.Handled = true;
-    }
-
-    private void DropTab(DragEventArgs e, int index)
-    {
-        if (Dragged(e) is not { } drag) return;
-        workspace.Tree = workspace.Tree.MoveTab(drag.NoteId, drag.LeafId, leafId, index);
-        e.Handled = true;
+        var place = new PaneDropPlace.Tabs(leafId, index);
+        void Over(object sender, DragEventArgs e)
+        {
+            e.Effects = workspace.HoverPaneDrag(place) ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        }
+        part.DragEnter += Over;
+        part.DragOver += Over;
+        part.DragLeave += (_, e) =>
+        {
+            workspace.LeavePaneDrop(place);
+            e.Handled = true;
+        };
+        part.Drop += (_, e) =>
+        {
+            workspace.DropPaneDrag(place);
+            e.Handled = true;
+        };
     }
 }

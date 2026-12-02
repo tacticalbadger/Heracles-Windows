@@ -16,7 +16,10 @@
     block; Ctrl+Z; the Up arrow; Quick Open by its key; a click on a sidebar row; a click on a
     card's box; a card dragged onto another and onto a column; a card
     clicked open, its title typed over, Esc to close; a divider dragged; a
-    tab dragged to another pane.
+    tab dragged to another pane's tabs; a tab dragged to the side of a pane,
+    for a pane of its own; a pane dragged by its grip across the bottom of
+    two others, onto itself, and into another pane; a click and typing in a
+    pane that was moved; notes dragged in the sidebar.
 
     BEFORE RUNNING: leave the mouse and the keyboard alone until it has
     finished (about a minute). It brings the app to the front, and stops, with
@@ -211,6 +214,53 @@ Select-Ui "note:$budget"
 $null = Wait-Ui { Find-Ui -Id "Tab:${right}:$budget" }
 Send-Drag "Tab:${right}:$budget" "Tab:${pane}:$note"
 Test-Ui 'panes: a tab dragged onto another pane''s tabs moves there' { (Find-Ui -Id "Tab:${pane}:$budget") -and -not (Find-Ui -Id "Tab:${right}:$budget") }
+
+# --- 5b. Panes are arranged by dragging ---
+# Two panes side by side: notes on the left, the board "Packing" on the right.
+function Get-PaneRects { (@(Get-Panes) | Sort-Object | ForEach-Object { "$_=" + ((Get-UiRect "Pane:$_") -join ',') }) -join ' ' }
+$tripNote = $trip -replace '^note:', ''
+# A tab let go near the right edge of another pane's note (a board, which
+# takes drags of its own) gets a pane of its own on that side.
+$rightRect = Get-UiRect "Pane:$right"
+Send-Drag "Tab:${pane}:$tripNote" "Pane:$right" -Right ([int]($rightRect[2] * 0.4))
+$moved = @(Get-Panes | Where-Object { $_ -ne $pane -and $_ -ne $right })[0]
+Test-Ui 'panes: a tab let go at the right edge of a pane gets a pane of its own on that side' {
+    $l = Get-UiRect "Pane:$pane"; $r = Get-UiRect "Pane:$right"; $m = if ($moved) { Get-UiRect "Pane:$moved" } else { $null }
+    $l -and $r -and $m -and (Find-Ui -Id "Tab:${moved}:$tripNote") -and -not (Find-Ui -Id "Tab:${pane}:$tripNote") -and
+        $l[0] -lt $r[0] -and $r[0] -lt $m[0] -and [Math]::Abs($m[1] - $l[1]) -lt 4
+}
+# Picked up by its grip and let go on the last of another pane's lower edge,
+# which is the lower edge of all three, the pane goes across the bottom of
+# the other two.
+$leftRect = Get-UiRect "Pane:$pane"
+Send-Drag "PaneGrip:$moved" "Pane:$pane" -Down ([int]($leftRect[3] / 2) - 6)
+Test-Ui 'panes: a pane dragged by its grip to the lower edge of the group lies across the bottom of both the others' {
+    $l = Get-UiRect "Pane:$pane"; $r = Get-UiRect "Pane:$right"; $m = Get-UiRect "Pane:$moved"
+    $l -and $r -and $m -and $m[1] -gt ($l[1] + 100) -and [Math]::Abs($m[0] - $l[0]) -lt 4 -and
+        [Math]::Abs($m[2] - (($r[0] + $r[2]) - $l[0])) -lt 4 -and [Math]::Abs($l[1] - $r[1]) -lt 4 -and $l[0] -lt $r[0]
+}
+# Let go on itself, it stays where it is, and so does everything else.
+$arranged = Get-PaneRects
+Send-Drag "PaneGrip:$moved" "Pane:$moved"
+Test-Ui 'panes: a pane let go on itself stays where it is' { @(Get-Panes).Count -eq 3 -and (Get-PaneRects) -eq $arranged }
+# Nothing is left lying over a pane once a drag is over: the pane that was
+# moved takes a click and keys, and the board beside it takes a click.
+$movedBlock = @(Get-Blocks $moved)[0]
+Send-Click $movedBlock
+Send-Keys '{END}'
+Send-Text ' Moved.'
+Test-Ui 'panes: the pane that was moved still takes a click and typing' { (Get-UiName $movedBlock) -match ' Moved\.$' }
+# The first card of the first column: a pane this narrow shows no more of the board.
+$tentWas = Get-UiStatus $tent
+Send-Click ($tent -replace '^Card:', 'CardDone:')
+Test-Ui 'panes: and the board in the pane beside it still takes a click' { $tentWas -ne (Get-UiStatus $tent) }
+# Let go in the middle of another pane, a pane's tabs join that pane's, and
+# the pane they came from closes.
+Send-Drag "PaneGrip:$right" "Pane:$pane"
+Test-Ui 'panes: a pane let go in the middle of another joins its tabs, and closes' {
+    $panes = @(Get-Panes)
+    $panes.Count -eq 2 -and $panes -notcontains $right -and (Find-Ui -Id "Tab:${pane}:$note") -and (Find-Ui -Id "Board:$pane")
+}
 
 # --- 6. The sidebar is arranged by dragging ---
 # The rows of the tree, top to bottom, by the note each is for.

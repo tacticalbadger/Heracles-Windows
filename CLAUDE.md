@@ -17,18 +17,20 @@ It began as an Electron app. The Mac side was rebuilt as a native app
 version 0.4.0). On 2026-11-22 the owner decided the Windows side does the
 same: no Electron, the same core, feature parity with the Mac app.
 
-**The Mac app is the behavioural reference, at its commit `9551e24`**
-(2026-12-02: its 0.5.2). The app was first built against `5dd0252`; on
+**The Mac app is the behavioural reference, at its commit `7ed9742`**
+(2026-12-02: its 0.5.3). The app was first built against `5dd0252`; on
 2026-11-25 the sixteen commits to `91076bf` (its 0.4.0) were read and
-brought across, and on 2026-12-02 the thirty-two after that (its 0.5.0 and
-0.5.2: see "0.3.2" at the end of these notes). When the design is silent,
-do what the Mac app does. Two places to read it:
+brought across, on 2026-12-02 the thirty-two after that, to `9551e24`
+(its 0.5.0 and 0.5.2: see "0.3.2" at the end of these notes), and later
+the same day the eleven after those (its 0.5.3, panes arranged by
+dragging: see "0.3.3"). When the design is silent, do what the Mac app
+does. Two places to read it:
 
 - The Mac repository itself, cloned beside this one (`..\Heracles`). Read
   it; never add it as a remote here and never push to it. **Its working
   tree may be behind**: `git fetch origin` there, then read from
   `origin/main` (`git show origin/main:macos/Sources/HeraclesApp/Updates.swift`,
-  `git log --oneline 9551e24..origin/main` for what is new since). Fetching
+  `git log --oneline 7ed9742..origin/main` for what is new since). Fetching
   changes nothing of the owner's; do not pull or check out in his clone.
   Its `CHANGELOG.md` says what each of its versions gained, its
   `docs/status.md` what is built and what was never tried, and
@@ -171,6 +173,48 @@ the notification. that needs to be resolved as well in this release".
   - **The library changes when 0.3.2 first opens it** (tables for the
     GitHub board, as on the Mac), and an older version will then refuse
     it. The release notes say so.
+
+Owner, 2026-12-02, later the same day (a third time in a Toolbox session,
+and again meaning this app: the Toolbox Mac repository had still gained
+nothing, this one's had gained eleven commits and its 0.5.3): "another
+feature was added to the macOS version and a new build pushed. this will
+need feature parity with a new build published".
+
+- **Parity with the Mac's 0.5.3, released as 0.3.3**: panes arranged by
+  dragging. What the Mac's owner asked of it is quoted in its design
+  (`docs/superpowers/specs/2026-12-02-pane-dragging-design.md` there):
+  "I want to drag and orient the note/page panes myself, so 2 panes can
+  be split horizontally and stacked with a single or more vertical pane.
+  There should be no limits built in the app for splitting or
+  orientation, and this should be done without breaking any existing
+  features." No version was named this time; 0.3.3 is the next one.
+  Claude's calls within it, each open to change:
+  - **The tree and the arithmetic are the Mac's, line for line**
+    (`PaneTree.Dropped`, `Groups`, `PaneSplit.Resized`, `PaneDropZones`),
+    with its tests carried over. The rules are in its design and under
+    "Found on Windows" here.
+  - **What takes a drop over a note is a view of the app's own, as on the
+    Mac** (`PaneDropView`), in the pointer's way only while a pane or a
+    tab of this window is being dragged. Here it is always there and lets
+    the pointer through the rest of the time, which needs no layout pass
+    at the moment a drag begins.
+  - **Nothing watches for the end of a drag.** The Mac's SwiftUI never
+    says a drag is over, so its window looks at the mouse button every
+    0.15 s. Windows' own drag (`DragDrop.DoDragDrop`) returns when the
+    drag is over, dropped or not, so the drag is begun before it and
+    ended after it, in a `finally`. For the same reason there is no "a
+    drop the window lost track of".
+  - **A pane is carried under a name of its own** (`Heracles.Pane`), as a
+    tab and a card already were here, and never as text. The Mac carries
+    all three as text and notes what that costs.
+  - **A tab or a pane of another window is refused** where it used to be
+    shown as welcome and then do nothing: a row of tabs takes only what
+    this window is dragging.
+  - **The divider's least is the Mac's new one** (12 %, or a quarter of
+    what the two panes beside it have). The fault it mends was a
+    different one here: see the release notes.
+  - **Split Left and Split Up are in a tab's menu only**, as on the Mac,
+    not in the View menu.
 
 Claude's calls about updates, open to change, **each easy to change before
 a version is out and hard after**, since every copy that is out goes on
@@ -351,8 +395,16 @@ app/
                           and the summary's words), Library, Navigation (AppLink,
                           NavigationPolicy), Transfer (which files a dialog
                           offers, what an exported note is called)
-    Workspaces/           PaneTree (immutable), Workspace, PaneNodeView
-                          (PaneHost), PaneLeafView, TabDrag
+    Workspaces/           PaneTree (immutable; what is dragged, PaneDrag, and
+                          where it lands, PaneDropPlace, and what a drop
+                          does to the tree), PaneDropZones (where a point in
+                          a pane leads, and what is tinted: arithmetic),
+                          Workspace (the drag in flight among the rest),
+                          PaneNodeView (PaneHost, and the tint over it),
+                          PaneLeafView (the row of tabs and its grip),
+                          PaneDropViews (PaneDropView: what lies over a
+                          note to take a drop; PaneDropTint; PaneGrip),
+                          TabDrag
     Sidebar/              SidebarRows (logic), SidebarDrop (where a dragged
                           note lands: logic), SidebarView (and DropMark,
                           which draws where a drop will go), SwitcherView
@@ -480,9 +532,10 @@ tools/e2e/                make-fixture, launch, capture, ui (UI Automation
                           check-github (a packaged build's GitHub board as
                           far as it goes with nobody signing in: GitHub
                           itself is asked for a code),
-                          check-input (a minute of REAL mouse and
-                          keyboard), look-editor and look-boards (pictures,
-                          light and dark)
+                          check-input (a minute and a half of REAL mouse
+                          and keyboard), look-editor and look-boards
+                          (pictures, light and dark), look-panes (pictures
+                          of panes being dragged, with the REAL mouse)
 tools/publish.ps1         a GitHub release from the packages: checks, a
                           draft, the files and the feed, then published,
                           and the feed read back from where copies read
@@ -499,7 +552,7 @@ Swift tree to C# tree (`macos/Sources/HeraclesApp/` to `app/Heracles/`):
 |---|---|
 | `HeraclesApp.swift`, `main.swift` | `App.xaml(.cs)`, `SingleInstance.cs` |
 | `AppModel*.swift`, `Library.swift`, `LegacyImport.swift` | `Model/` |
-| `Workspace.swift`, `PaneTree.swift`, `PaneViews.swift` | `Workspaces/` |
+| `Workspace.swift`, `PaneTree.swift`, `PaneViews.swift`, `PaneDropZones.swift`, `PaneDropViews.swift` | `Workspaces/` (file for file; `PaneViews.swift` is `PaneNodeView.cs` and `PaneLeafView.cs`) |
 | `RootView.swift`, `Commands.swift` | `MainWindow.xaml(.cs)` |
 | `SidebarView.swift`, `SwitcherView.swift` | `Sidebar/` |
 | `NoteDetailView.swift`, `EditorCoordinator.swift` | `Notes/` |
@@ -564,6 +617,16 @@ Things that bite on this machine:
   the clock is over the instant that happens: a check said "the window did
   not appear" one second before it did. The harness's waits are timed by a
   stopwatch now (`Wait-Ui`); anything new that waits should be too.
+  **What it is, measured 2026-12-02**: the clock is set forward by exactly
+  438.7 s and, eight or nine minutes later, back by the same, again and
+  again all afternoon: two sources of the time that disagree by 7 min
+  19 s, each putting it right in turn. Windows records every step:
+  `Get-WinEvent -FilterHashtable @{LogName='System';
+  ProviderName='Microsoft-Windows-Kernel-General'; Id=1} -MaxEvents 12`
+  (old and new time are in each event). Nothing a session can mend: it is
+  the owner's, or his administrator's, to look at. Until then: time
+  things with a stopwatch, never by subtracting two readings of the
+  clock, and see "Found on Windows" for what it does to a test run.
 
 ## Everyday commands
 
@@ -611,10 +674,11 @@ tools\e2e\check-disc.ps1              # a packaged disc image, opened as a drive
 tools\e2e\check-installer.ps1         # a packaged installer run for real: installed, started, its folder replaced as an update does, removed again (-Arch x64; -Keep keeps its logs). REFUSES when Heracles is installed for this account
 tools\e2e\check-update.ps1            # a whole update rehearsed from a package, with nothing real in it, and the two that must be refused: 31 checks, about six minutes (-Arch x64; -Look for pictures; -Theme light)
 tools\e2e\check-published-update.ps1  # AFTER a release: an old-looking copy with the real key takes the published update from GitHub: 11 checks (-Arch x64)
-tools\e2e\check-input.ps1             # REAL mouse and keyboard, for a minute: typing, keys, clicks, drags (the sidebar's among them). 27 checks. Hands off while it runs
+tools\e2e\check-input.ps1             # REAL mouse and keyboard, for a minute and a half: typing, keys, clicks, drags (cards, tabs, panes, the sidebar's rows). 33 checks. Hands off while it runs
 tools\e2e\check-github.ps1            # a packaged build's GitHub board, with nobody signing in: a test run says why it does not connect, a trial run is given a code by GitHub itself. 17 checks, needs the network (-Arch x64)
 tools\e2e\look-editor.ps1             # pictures of a note of every kind of block, dark and light -> build\e2e\shots\editor-*.png
 tools\e2e\look-boards.ps1             # pictures of a board and of a task, dark and light -> build\e2e\shots\board-*.png, task-*.png
+tools\e2e\look-panes.ps1              # pictures of panes in a row, of one HELD over where it would land (the tint), and let go, dark and light -> build\e2e\shots\panes-*.png. REAL mouse, a minute: hands off
 tools\e2e\launch.ps1 --e2e-seed --theme-light   # the app in light (or --theme-dark) whatever Windows is set to
 ```
 
@@ -635,10 +699,12 @@ tries to change a list in the trash.
 and keyboard**, because nothing else reaches the last inch between Windows'
 input and the app: no automation pattern presses a key or drags. It moves
 the pointer, clicks, drags and types, in the app's own window on the
-fixture, for about a minute. Run it after any change to how keys or the
-mouse are handled (the editor's typing, drags of blocks, cards, tabs and
-dividers), and before a release; not as a matter of course, since the
-owner may be at the PC. It never copies or pastes. Its guards, all in
+fixture, for about a minute and a half. Run it after any change to how
+keys or the mouse are handled (the editor's typing, drags of blocks,
+cards, tabs, panes and dividers), and before a release; not as a matter
+of course, since the owner may be at the PC. (`look-panes.ps1` is the
+other script that moves the real mouse: it holds a drag still so that
+the tint can be photographed. The same care.) It never copies or pastes. Its guards, all in
 `ui.ps1`: nothing is typed or clicked unless the app is the foreground
 program; a click or a drag must begin and end over one of the app's own
 windows; and an element scrolled out of view is refused (scroll to it
@@ -739,7 +805,11 @@ looking at (one showed Quick Open white on white in dark mode).
   `notebook:<id>`, `section:favorites|archive|trash`, `toggle:<id>`,
   `SidebarSearch`, results `hit:<id>`, `NewMenu`. Panes: `Pane:<leafId>`,
   `Tab:<leafId>:<noteId>`, `TabClose:<leafId>:<noteId>`,
-  `EmptyPane:<leafId>`, `Divider:<splitId>:<n>`. A note: `NoteTitle:<leafId>`,
+  `EmptyPane:<leafId>`, `Divider:<splitId>:<n>`, `PaneGrip:<leafId>` (what
+  a pane is dragged by, named "Move Pane"; in the tree only while the
+  window has more than one pane. A pane keeps its id when it is dragged
+  somewhere else, so where it went is read from the rectangle of
+  `Pane:<leafId>`). A note: `NoteTitle:<leafId>`,
   `NoteIcon:<leafId>`, `NoteText:<leafId>` (the editor's page, a Document
   whose name is the note's words; a todo list has a board in its place).
   In a note: `Block:<blockId>` for each block with text
@@ -1219,8 +1289,78 @@ rules, the Mica backdrop problem, and everything about the RDP control.
   `EditorCoordinatorTests.APictureFromAPlaceThatDoesNotAnswerIsNoPicture`
   failing. Alone it passed in two seconds, and so did the next whole run.
   That test asks a port on this machine that nothing listens on; the
-  network here stalls now and then (the same day's uploads did). Not
-  explained beyond that. If it comes back, that test is where to look.
+  network here stalls now and then (the same day's uploads did).
+  **Explained later that day: it is the clock, and the run did not take
+  seven minutes.** Windows' own log shows this PC's clock set forward by
+  438.7 s (7 min 19 s) and back again, over and over, a step every eight
+  or nine minutes (see "Dev machine"). A step that lands inside a test
+  run adds itself to the time the runner reports (a run timed by a
+  stopwatch at 9 s was reported as "7 m 25 s") and fails whichever test
+  reads the clock at that moment: this one (its wait runs out at once),
+  or `WorkspaceTests.TheSwitcherListsRecentNotesAndThenSearches` (two
+  notes made 5 ms apart come out in the wrong order when the clock goes
+  back between them). Seen three times on 2026-12-02, twice in five runs
+  in one hour. **One
+  failure of one of those two, in a run that claims seven minutes, is the
+  clock: run it again**, and say so in the notes; anything else is real.
+- **Dragging panes: what has to stay true** (0.3.3; `Workspaces/`, and the
+  Mac's design, `docs/superpowers/specs/2026-12-02-pane-dragging-design.md`
+  in its repository).
+  - **A note is covered only while a drag of this window's is in flight.**
+    `PaneDropView` lies over every pane's note all the time and lets the
+    pointer through (`IsHitTestVisible` off) except while
+    `Workspace.PaneDrag` is set. Whoever sets it must unset it:
+    `PaneLeafView.Carry` does both around `DragDrop.DoDragDrop`, in a
+    `finally`. Windows' drag returns when it is over, dropped or not, so
+    nothing has to watch the mouse button (the Mac has to). **Left set,
+    every note in the window is dead to clicks**: `check-input.ps1` types
+    into a pane after dragging it for that reason.
+  - **A drop ends the drag before it changes the tree**
+    (`Workspace.DropPaneDrag`). The panes are drawn again when the tree
+    changes, in the middle of the system's drag, and by then nothing may
+    be covered or tinted.
+  - **A pane dragged somewhere else is the pane it was**: it keeps its id
+    (it goes into the tree under a stand-in's and takes its own back), so
+    its view is kept, with whatever was being typed in it. A tab dragged
+    to a side gets a pane with a new id.
+  - **What is refused is what would change nothing**, judged by what is
+    arranged (`SameArrangement`), not by ids or shares. So a pane cannot
+    be put where it already is, and the tint never shows a place that
+    would do nothing.
+  - **The stored layout is the same form as before**, so 0.3.2 reads what
+    0.3.3 writes and the other way round. A test holds the exact text.
+  - **A group's band is measured in the note, under the row of tabs**:
+    the last 24 units of a pane's edge that is also the edge of a group
+    of panes laid out the other way lead to the side of the whole group,
+    one band for each group, the outermost nearest the edge, and never
+    more than half of the three tenths that lead to that side at all. A
+    check that wants the pane's own side aims a fifth of the way in; one
+    that wants the group's aims 6 pixels in.
+  - **The row of tabs is not covered**, and takes a drop by itself: on a
+    tab, at that tab's place; elsewhere in the row, the grip included, at
+    the end. It asks the window whether what is dragged may land, so a
+    tab of another window is refused there.
+  - **The grip keeps the mouse from the press on** (`CaptureMouse`): it is
+    22 wide, and a quick hand is out of it before the mouse has moved far
+    enough to count as a drag. It is made once for the pane and only
+    shown or hidden: the tabs beside it are made again at every change.
+- **A view in no window is not "visible", so the framework's own hit test
+  finds nothing in it.** `UIElement.InputHitTest` passes over whatever is
+  not on a screen (`IsVisible`), which is everything in a test.
+  `PaneDropViewTests.Front` asks the same question the same way
+  (`VisualTreeHelper.HitTest`, passing over what is hidden or lets the
+  pointer through) without that one condition. Use it for "what would a
+  click or a drag here be given to".
+- **What Windows tells a view about a drag can be made in a test**:
+  `DragEventArgs` has no public constructor, and
+  `PaneDropViewTests.Drag` calls the one it has (five arguments: the
+  data, the keys, the effects allowed, the view, a point in it), sets the
+  event and raises it. That is how the handlers on the row of tabs and on
+  `PaneDropView` are tested as wired, not only the methods behind them.
+- **`PaneLeafView.cs` had two glyphs written as the characters
+  themselves**; they are numbers now (`(char)0xE8A5`, `(char)0xE711`),
+  and so is the grip's (`0xE7C2`, arrows four ways), which a test looks
+  up in the system's icon font.
 
 ## For the Mac repository
 
@@ -1233,7 +1373,10 @@ plus changes 2 and 3 below, which the Mac has still to take. Nothing else
 differs: `core/src/ffi.rs`, `model.rs` and `store/tasks.rs` are the only
 files that are not the Mac's byte for byte, and `core/uniffi.toml` is
 only here. (How the Mac's core is brought over is at the top of this
-file. Before that day the core was the Mac's at `91076bf`.)
+file. Before that day the core was the Mac's at `91076bf`.) **The Mac's
+0.5.3 (`7ed9742`) changed nothing in the core**, so this is its core as
+of that commit too: `git diff --name-only 9551e24 7ed9742 -- core` in its
+repository names no file.
 
 1. **`file://` picture URLs** (`core/src/transfer.rs`, one line of
    `core/tests/import_export.rs`). **Taken by the Mac** (its files are now
@@ -1268,6 +1411,7 @@ harness; "Not verified" below says what the checks could not reach.
 - [x] Sidebar: notebooks, nested notes, favorites, archive, trash, search
 - [x] Panes and tabs: splits within splits, draggable dividers, tabs that
       move between panes, Ctrl-click to open beside, layout kept per window
+      (and from 0.3.3 arranged by dragging: see below)
 - [x] Multiple windows on one shared model, kept in step by the change feed
 - [x] The native block editor: paragraph, headings, bullet, numbered and
       task lists, quote, callout, toggle, code block, divider, image, columns
@@ -1352,6 +1496,31 @@ From the Mac's 0.5.0 and 0.5.2 (built 2026-12-02, in 0.3.2):
       (`check-github.ps1`). **Nobody has signed in from the Windows app,
       so no issue of a real repository has ever been on its board**: see
       "Not verified".
+
+From the Mac's 0.5.3 (built 2026-12-02, in 0.3.3):
+
+- [x] Panes arranged by dragging: a pane by the grip at the start of its
+      row of tabs, a tab by itself, let go on a side of a pane, on the
+      side of a group of panes, or in the middle of a pane to join its
+      tabs; the half it would take tinted; what would change nothing
+      refused (the Mac's tests of the tree and of the zones, carried
+      over; the views laid out in no window, with what Windows says of a
+      drag made by hand; and **by a real mouse in `check-input.ps1`**: a
+      tab to the side of a board's pane, a pane by its grip across the
+      bottom of two others, a pane onto itself, a pane into another, and
+      typing in the pane that was moved. The tint was photographed while
+      a drag was held, in dark and in light, by `look-panes.ps1`)
+- [x] Split Left and Split Up in a tab's menu (tested by choosing them
+      in the menu as built; **no real right-click has opened that menu
+      in a check**)
+- [x] A pane among others always has its row of tabs, for the grip
+- [x] A divider's least: 12 %, or a quarter of what the two panes beside
+      it have between them (tests)
+
+Not brought over from 0.5.3, on purpose: the watch on the mouse button
+and "a drop the window lost track of" (Windows says when a drag is over:
+see Decisions), `--snapshot`'s two new pictures (`look-panes.ps1` here),
+and the anchor view its window check finds a window's panes by.
 
 What the Mac's 0.5.0 lists that was here already, having come from here:
 columns renamed and moved, a task in a window of its own, New Window,
@@ -1639,6 +1808,23 @@ swaps in the text box and puts the caret where the click was.
 
 ## Not verified
 
+- **Panes dragged by a person (0.3.3).** A real mouse has dragged them,
+  but a script's: `check-input.ps1` moves the pointer in thirty even
+  steps and lets go after a third of a second. Nobody has done it by
+  hand. Not done by any mouse: a pane or a tab let go on a particular
+  tab of another row (a tab onto a tab was, as before); a drop on the
+  upper or the left side; arrangements deeper than three panes (the
+  tree's tests go to twenty, turning every way); a drag let go outside
+  the window, or over another program; a tab or a pane dragged to a
+  second window of the app, which should be refused (the rule is
+  tested); a drag begun while a note is being typed in; the picture
+  under the pointer while dragging (Windows' own, a plain "move"); a
+  divider in a row of eight or more; a tab's menu opened by a right
+  click for Split Left and Split Up; and any display scaling but this
+  PC's 200 %.
+- **The installers of 0.3.3 were not run**, like 0.3.2's and for the same
+  reason (`check-installer.ps1` refuses on a PC where Heracles is
+  installed). `tools\installer\Heracles.iss` is unchanged since 0.3.1.
 - **The GitHub board after a sign-in (0.3.2). This is the big one.**
   Signing in needs a person at github.com, with the owner's account, and
   no session has one. So from the Windows app nobody has ever: typed the
@@ -1933,9 +2119,59 @@ package and check everything again, since the build number is the commit
 count. The status a session is shown when it starts says nothing of what
 is on GitHub.
 
+**0.3.3 (2026-12-02, later the same day as 0.3.2): panes arranged by
+dragging, the Mac's 0.5.3.** On the owner's word (quoted under
+Decisions). **This commit is what 0.3.3 is built from**; how the release
+went is in the commit after it and at the very end of these notes
+("0.3.3"). What changed, all of it in the app (the core is untouched: the
+Mac's 0.5.3 changed nothing in it):
+
+- **The tree takes a drop** (`Workspaces\PaneTree.cs`): `PaneDrag` (a tab
+  or a pane), `PaneDropPlace` (among a pane's tabs, or beside a pane or a
+  split on a side), `Accepts`, `Dropped`, `Groups`, and
+  `PaneSplit.Resized` for a divider. The Mac's, line for line.
+- **Where a point in a pane leads** (`PaneDropZones.cs`), and the window's
+  part: the drag in flight and the place under it (`Workspace`).
+- **The views** (`PaneDropViews.cs`, `PaneLeafView.cs`, `PaneNodeView.cs`):
+  what lies over a note to take a drop, the grip at the start of a row of
+  tabs, the tint, the row of tabs taking a pane as well as a tab, Split
+  Left and Split Up in a tab's menu, a row of tabs for an empty pane that
+  has neighbours.
+- **A divider's least** is 12 %, or a quarter of what the two panes
+  beside it have. `PaneHost.Shares`, which spread a shortfall over the
+  whole row and gave up at nine panes, is gone.
+- Checks: six more in `check-input.ps1` (33 now), `look-panes.ps1` (new:
+  pictures of a held drag), `ui.ps1 dragto -Hold`.
+- The README, release notes for 0.3.3, and these notes.
+
+How it was checked before this commit, all on the ARM64 dev PC:
+
+- 332 Rust tests (the core is as it was) and 909 app tests pass, 51 more
+  than before; 2 are skipped unless asked for, as before. **Five whole
+  runs: three passed, and two each failed one test that reads the clock,
+  a different one each time, in a run reported as seven minutes long.**
+  That is this PC's clock being stepped (see "Found on Windows", where
+  it is now explained), not the change: neither test touches panes, and
+  both passed in the runs on either side.
+- On the dev build, against the fixture: `check-shell` 32, `check-editor`
+  15, `check-boards` 39, `check-transfer` 10, `check-legacy` 20, and
+  **`check-input` 33, with the real mouse and keyboard**: a tab dragged
+  to the right edge of a board's pane got a pane of its own there; that
+  pane, picked up by its grip and let go on the last of another pane's
+  lower edge, went across the bottom of both the others; let go on
+  itself it stayed; it then took a click and typing, and the board
+  beside it a click; and a pane let go in the middle of another joined
+  its tabs and closed.
+- **Looked at** (`look-panes.ps1`, dark and light, eight pictures): the
+  grips, the lower half of three panes tinted while one was held there,
+  the two-over-one it made, and a whole pane tinted while one was held
+  over its middle.
+- Not done: see "Not verified" (nobody has dragged a pane by hand; the
+  installers were not run).
+
 **0.3.2 (2026-12-02): what the Mac gained in its 0.5.0 and 0.5.2, and
 the update offer that would not stop.** On the owner's word (quoted
-under Decisions). **The latest release is 0.3.2**:
+under Decisions). **Released as 0.3.2**:
 https://github.com/tacticalbadger/Heracles-Windows/releases/tag/v0.3.2,
 the tag `v0.3.2` at commit `0a57a0b`, build 54, with an installer, a disc
 image and an update archive for each processor, `update-feed.json` and

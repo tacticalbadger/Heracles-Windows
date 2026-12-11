@@ -1582,6 +1582,25 @@ rules, the Mica backdrop problem, and everything about the RDP control.
   in the automation tree. `ScrollChanged` does arrive in a test with no
   window, once the views are laid out and the dispatcher has run
   (`PickerHarness.Layout`).
+- **The app's folder has a folder in it for the first time** (0.5.4:
+  `Licenses\`, for Unicode's notice), and everything that carries the
+  app's folder had to take one. The installer takes the folder whole,
+  and the disc image is compared with it file for file; both did. **The
+  update archive did not**: left to zip a whole folder
+  (`ZipFile.CreateFromDirectory`), Windows PowerShell names a file in a
+  folder with a backslash, where the zip format has a forward slash, and
+  the package step's own reading-back refused the archive ("in the
+  archive and not put there: Licenses\Unicode.txt"). `New-UpdateArchive`
+  now puts each file in under a name the script writes, and refuses a
+  backslash. **Copies already out unpack a file in a folder either
+  way**: `Updater.Unpack` and `UpdateInstaller` have not changed since
+  0.3.0 (`git diff v0.3.0 HEAD -- app/Heracles/Updates/Updater.cs
+  app/Heracles/Updates/UpdateInstaller.cs` names nothing), and the test
+  of unpacking has had a file in a folder, spelled with a forward
+  slash, from the start. What had never happened before 0.5.4 is a real
+  update carrying one. A second folder in the app's folder will go the
+  same way; a file whose name the installer or the updater must know
+  (`Heracles.exe`, the `.json` settings) stays at the top.
 - **The fixture's window opens partly above the top of the screen on
   this PC** (its top at -124 pixels). A picture taken of the screen
   where the window is (`capture.ps1 -Screen`, which `look-emoji.ps1`
@@ -2086,8 +2105,15 @@ swaps in the text box and puts the caret where the click was.
   right-click on text, quick and held, Insert Emoji…, a word typed in
   the field, Enter, the arrow keys, a click on a picture, Escape, a
   click elsewhere), and it was looked at in pictures. Nobody has used it.
-  Never done by any mouse: the wheel over the pictures, the bar that
-  scrolls them, the menu of skin tones opened and a tone clicked, a
+  The wheel was turned over the pictures once, by a script's real mouse
+  on the dev build: they scroll, the panel stays, and the foot names
+  what has come under the pointer. **Where Windows' "Scroll inactive
+  windows when hovering over them" is switched off** (it is on unless
+  somebody turned it off), the wheel goes to the window behind, which
+  takes the panel away: reasoned from how the panel is sent away
+  (`PanelPopup`), not seen.
+  Never done by any mouse: the bar that
+  scrolls the pictures, the menu of skin tones opened and a tone clicked, a
   right-click on a picture, a button that jumps to a group, Remove, the
   callout's button, the panel opened near the bottom or the right edge
   of the screen (Windows moves a popup that would not fit; where it
@@ -2471,6 +2497,10 @@ what he answered when asked which number). What changed:
 - `tools\build.ps1`: rustup's folder is rewritten in the DLL as cargo's
   is (see "Dev machine": the build of that morning named the profile
   folder), and the package must hold `Licenses\Unicode.txt`.
+- `tools\update-signing.ps1`: the update archive's files are named by
+  the script, with forward slashes. This came in a commit of its own,
+  after the first try at packaging stopped on it (see "Found on
+  Windows": the app's folder has a folder in it for the first time).
 - Checks: `check-shell.ps1` (35, the icon by the panel), `check-editor.ps1`
   (20), `check-input.ps1` (41: eight new, with real right-clicks),
   `check-disc.ps1` (23), `look-emoji.ps1` (new), and `ui.ps1 click`

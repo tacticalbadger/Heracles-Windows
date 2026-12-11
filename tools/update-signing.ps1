@@ -283,10 +283,24 @@ function Get-PublishedUpdateBuild($Config) {
 # come out the same, under the same name, and nothing else.
 function New-UpdateArchive {
     param([Parameter(Mandatory = $true)][string]$Folder, [Parameter(Mandatory = $true)][string]$Path)
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     if (Test-Path $Path) { Remove-Item -Force $Path }
     $Folder = (Resolve-Path $Folder).Path.TrimEnd('\')
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($Folder, $Path, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+    # Each file is put in under a name written here, with forward slashes,
+    # as the zip format has them. Left to make the archive of a whole folder
+    # (CreateFromDirectory), Windows PowerShell names a file in a folder
+    # with a backslash: "Licenses\Unicode.txt". The app's folder had no
+    # folders in it until 0.5.4, so nobody had seen that. The app unpacks
+    # either spelling; the one its tests have always used is this one.
+    $writing = [System.IO.Compression.ZipFile]::Open($Path, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in @(Get-ChildItem $Folder -Recurse -File -Force | Sort-Object FullName)) {
+            $name = $file.FullName.Substring($Folder.Length + 1).Replace('\', '/')
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($writing, $file.FullName, $name, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    }
+    finally { $writing.Dispose() }
 
     $expected = @{}
     foreach ($file in Get-ChildItem $Folder -Recurse -File -Force) {
@@ -300,6 +314,7 @@ function New-UpdateArchive {
         foreach ($entry in $zip.Entries) {
             # A folder's own entry: nothing to compare.
             if ($entry.FullName.EndsWith('/')) { continue }
+            if ($entry.FullName.Contains('\')) { $different += "named with a backslash: $($entry.FullName)"; continue }
             $seen[$entry.FullName] = $true
             if (-not $expected.ContainsKey($entry.FullName)) { $different += "in the archive and not put there: $($entry.FullName)"; continue }
             $stream = $entry.Open()

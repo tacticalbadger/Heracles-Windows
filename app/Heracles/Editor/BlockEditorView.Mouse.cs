@@ -240,6 +240,62 @@ internal sealed partial class BlockEditorView
         editor.BeginTextDrag(blockId);
     }
 
+    /// <summary>The block whose menu is to be brought up when the right button is let go.</summary>
+    private string? menuOwedTo;
+
+    /// <summary>
+    /// The right button went down in a block's static text. The caret goes
+    /// where the click was, in the text box that takes the text's place,
+    /// and the block is owed its menu.
+    ///
+    /// Windows brings a text box's menu up only for a click that went down
+    /// in the box. This one did not: the box was not there yet. Left to
+    /// Windows, the first right-click on a block moved the caret and showed
+    /// nothing, and only a second brought the menu up.
+    /// </summary>
+    internal void StaticTextRightPressed(string blockId, Point pointInText)
+    {
+        editor.ActivateAt(blockId, pointInText);
+        menuOwedTo = editor.FocusedText?.BlockId == blockId ? blockId : null;
+    }
+
+    /// <summary>
+    /// The right button was let go. The text box whose menu is to be
+    /// brought up now, when one is owed. Null when none is: a click that
+    /// went down in a text box is Windows' own to answer.
+    /// </summary>
+    internal BlockTextBox? RightReleased()
+    {
+        var owed = menuOwedTo;
+        menuOwedTo = null;
+        return owed is null ? null : TextBoxFor(owed);
+    }
+
+    /// <summary>
+    /// Answer the right button being let go, wherever Windows said it was:
+    /// bring up the menu that is owed. True when one was.
+    ///
+    /// It is said in one of two places. A button let go a moment after it
+    /// went down is over the text box by then, and the page hears of it on
+    /// its way there. One let go at once (a quick hand, or a script) is
+    /// still held to be over the static text it went down on, which is no
+    /// longer in the window: only that text hears of it, and the page never
+    /// does. Seen with a real mouse, in the log: a button down, and no
+    /// button up anywhere in the window.
+    /// </summary>
+    internal bool AnswerRightRelease()
+    {
+        if (RightReleased() is not { } box) return false;
+        editor.OpenTextMenu(box);
+        return true;
+    }
+
+    protected override void OnPreviewMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseRightButtonUp(e);
+        if (AnswerRightRelease()) e.Handled = true;
+    }
+
     // Picture files dragged in from elsewhere
 
     /// <summary>

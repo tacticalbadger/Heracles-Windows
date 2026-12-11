@@ -238,8 +238,12 @@ internal abstract class TextHoldingView : BlockView
         still.Cursor = Cursors.IBeam;
         still.MouseLeftButtonDown += (_, e) => StillPressed(e, e.ClickCount);
         // The right button puts the caret where it is too, so that the menu
-        // that follows is the text box's, for that place.
-        still.MouseRightButtonDown += (_, e) => Editor.ActivateAt(Block.Id, e.GetPosition(still));
+        // that follows is the text box's, for that place. The page brings
+        // that menu up when the button is let go: Windows would not.
+        still.MouseRightButtonDown += (_, e) => Editor.Page.StaticTextRightPressed(Block.Id, e.GetPosition(still));
+        // A button let go at once is told to this text, though the text box
+        // has taken its place by then: see AnswerRightRelease.
+        still.MouseRightButtonUp += (_, e) => e.Handled = Editor.Page.AnswerRightRelease();
         shown = State(block);
         Hold(still);
     }
@@ -570,7 +574,7 @@ internal sealed class CalloutBlockView : BlockView
         if (shownEmoji != block.Emoji)
         {
             shownEmoji = block.Emoji;
-            emoji.Content = new global::Emoji.Wpf.TextBlock { Text = block.Emoji, FontSize = 18 };
+            emoji.Content = Heracles.Emojis.EmojiGlyphs.Shown(block.Emoji, 18);
         }
         emoji.IsEnabled = IsEditable;
     }

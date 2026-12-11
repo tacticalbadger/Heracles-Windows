@@ -10,7 +10,7 @@
         tools\e2e\ui.ps1 expand  -Id ... | -Name ...   /  collapse / select
         tools\e2e\ui.ps1 setvalue -Id ... -Text <text>                 text boxes
         tools\e2e\ui.ps1 scroll  -Id ... -Y <0 to 100>                  how far down a scrolling area is
-        tools\e2e\ui.ps1 click   -Id ... | -Name ... [-Right] [-Double]  real mouse click on its centre
+        tools\e2e\ui.ps1 click   -Id ... | -Name ... [-Right] [-Double] [-Slow] [-ToX <px>] [-ToY <px>]  real mouse click on its centre, or that far from it; -Slow holds the button down as long as a hand does
         tools\e2e\ui.ps1 clickat -X <px> -Y <px> [-Right] [-Double]      relative to the main window
         tools\e2e\ui.ps1 drag    -X <px> -Y <px> -ToX <px> -ToY <px>      relative to the main window
         tools\e2e\ui.ps1 dragto  -Id <from> -ToId <to> [-ToX <px>] [-ToY <px>] [-Hold <ms>]   real drag from the middle of one element to the middle of another, plus an offset; held there before it is let go (0.3 s unless said)
@@ -41,7 +41,8 @@ param(
     [int]$ToY,
     [int]$Hold = 300,
     [switch]$Right,
-    [switch]$Double
+    [switch]$Double,
+    [switch]$Slow
 )
 
 $ErrorActionPreference = 'Stop'
@@ -261,6 +262,11 @@ function Invoke-Click([int]$px, [int]$py) {
     $times = if ($Double) { 2 } else { 1 }
     for ($i = 0; $i -lt $times; $i++) {
         [HeraclesE2E.Input]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
+        # A hand holds the button down for a tenth of a second or so. Without
+        # -Slow it is let go at once, before the app has answered its going
+        # down: the two are not the same to the app (see the right-click on
+        # a note's text, in check-input.ps1).
+        if ($Slow) { Start-Sleep -Milliseconds 130 }
         [HeraclesE2E.Input]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
         Start-Sleep -Milliseconds 60
     }
@@ -357,7 +363,9 @@ switch ($Action) {
         # A click goes wherever the pointer is. If the app could not be
         # brought forward, it would land in someone else's window.
         Assert-Foreground
-        Invoke-Click ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
+        # The middle of the element, or so far from it (-ToX, -ToY): a block of
+        # a note is as wide as the page, and its words are at its left.
+        Invoke-Click ([int]($r.X + $r.Width / 2) + $ToX) ([int]($r.Y + $r.Height / 2) + $ToY)
         Write-Host "clicked: $(Describe $element)"
     }
     'dragto' {

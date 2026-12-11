@@ -121,6 +121,12 @@ try {
         $config.clientId -and $carried.clientId -ceq $config.clientId -and $carried.slug -ceq $config.slug
     }
     Test-Ui 'disc: the picture of its icon is beside it, for its reminders' { (Get-Item "$drive\Heracles\Heracles.png").Length -gt 1000 }
+    # The list of emoji in the core is made from Unicode's data files, whose
+    # license asks that its notice goes with every copy.
+    Test-Ui 'disc: Unicode''s license notice is with the app, as the list of emoji in it asks' {
+        [System.IO.File]::ReadAllText("$drive\Heracles\Licenses\Unicode.txt").StartsWith('UNICODE LICENSE V3') -and
+            [System.IO.File]::ReadAllText("$drive\Heracles\Licenses\Unicode.txt") -ceq [System.IO.File]::ReadAllText((Join-Path $Root 'core\src\emoji\UNICODE-LICENSE.txt'))
+    }
 
     # --- 2. The app, started from the disc ---
     & (Join-Path $E2e 'launch.ps1') -Exe $exe -Wait 0 --e2e-seed 6>&1 | Out-Null

@@ -95,15 +95,25 @@ Test-Ui 'open: its text is shown' { (Get-UiName "NoteText:$pane") -eq 'Pack the 
 Test-Ui 'open: the window is named after it' { @(Get-WindowTitles) -contains 'Trip' }
 
 # --- 2b. The icon ---
+# Trip is seeded with an icon. It is chosen from the panel of emoji.
+function Get-Pictures { @(Get-UiIds -Prefix 'Emoji:' -Within 'EmojiPictures') }
 Invoke-Ui -Id "NoteIcon:$pane"
-Test-Ui 'icon: the picker opens' { Find-UiShown -Id 'IconPicker' }
-Invoke-Ui -Id 'IconRemove'
+Test-Ui 'icon: the panel of emoji opens, with what was suggested before first' {
+    (Find-UiShown -Id 'EmojiPanel') -and (Find-UiShown -Id 'EmojiJump:Suggested') -and (Get-UiName (@(Get-Pictures)[0])) -eq 'memo'
+}
+Invoke-Ui -Id 'EmojiRemove'
+Test-Ui 'icon: Remove takes the panel away' { -not (Find-UiShown -Id 'EmojiPanel') }
 Invoke-Ui -Id "NoteIcon:$pane"
-Test-Ui 'icon: Remove takes the icon away' { (Find-Ui -Id 'IconRemove') -match 'DISABLED' }
-$someIcon = @(Get-UiIds -Prefix 'Icon:')[0]
+Test-Ui 'icon: and the icon, so there is nothing to remove any more' { (Find-UiShown -Id 'EmojiPanel') -and -not (Find-UiShown -Id 'EmojiRemove') }
+Set-UiValue 'EmojiSearch' 'rocket'
+Test-Ui 'icon: a word typed finds an emoji by its name' { (Get-UiName (@(Get-Pictures)[0])) -eq 'rocket' -and (Find-Ui -Id 'EmojiJump:Flags') -match 'DISABLED' }
+$someIcon = @(Get-Pictures)[0]
 Invoke-Ui -Id $someIcon
+Test-Ui 'icon: choosing one takes the panel away' { -not (Find-UiShown -Id 'EmojiPanel') }
 Invoke-Ui -Id "NoteIcon:$pane"
-Test-Ui 'icon: choosing one gives the note an icon' { $line = Find-Ui -Id 'IconRemove'; $line -and $line -notmatch 'DISABLED' }
+Test-Ui 'icon: and gives the note an icon, which comes first the next time, under Recent' {
+    (Find-UiShown -Id 'EmojiRemove') -and (Find-UiShown -Id 'EmojiJump:Recent') -and @(Get-Pictures)[0] -eq $someIcon
+}
 Invoke-Ui -Id $someIcon
 
 # --- 3. A second pane ---

@@ -13,7 +13,10 @@
 
     What it does: clicks into a paragraph and types; Enter for a new block;
     a Markdown heading as it is typed; the slash menu; Backspace in an empty
-    block; Ctrl+Z; the Up arrow; Quick Open by its key; a click on a sidebar row; a click on a
+    block; Ctrl+Z; the Up arrow; a right-click on a note's text, let go at
+    once and held as a hand holds it, Insert Emoji from its menu, and an
+    emoji chosen from the panel by a word and Enter, by the arrow keys and
+    by a click; Quick Open by its key; a click on a sidebar row; a click on a
     card's box; a card dragged onto another and onto a column; a card
     clicked open, its title typed over, Esc to close; a divider dragged; a
     tab dragged to another pane's tabs; a tab dragged to the side of a pane,
@@ -145,6 +148,81 @@ Send-Keys '{UP}'
 Send-Keys '{END}'
 Send-Text ' Indeed.'
 Test-Ui 'typing: the Up arrow goes into the block above' { (Get-UiName (@(Get-Blocks $pane)[3])) -eq 'Said and done. Indeed.' }
+
+# --- 2c. An emoji, by a real right-click ---
+# By number: this script is kept in plain ASCII.
+$fox = [char]::ConvertFromUtf32(0x1F98A)
+$rocket = [char]::ConvertFromUtf32(0x1F680)
+$grinning = [char]::ConvertFromUtf32(0x1F600)
+$insertEmoji = 'Insert Emoji' + [char]0x2026
+function Send-RightClick {
+    param([string]$Id, [int]$Right = 0, [switch]$Slow)
+    if ($Slow) { & $Ui click -Id $Id -Right -Slow -ToX $Right 6>&1 | Out-Null } else { & $Ui click -Id $Id -Right -ToX $Right 6>&1 | Out-Null }
+    Start-Sleep -Milliseconds 400
+}
+function Send-MenuClick { param([string]$Name) & $Ui click -Name $Name 6>&1 | Out-Null; Start-Sleep -Milliseconds 400 }
+function Test-PanelOpen { [bool](Find-UiShown -Id 'EmojiPanel') }
+function Test-MenuOpen { try { & $Ui find -Name $insertEmoji 6>&1 | Out-Null; $true } catch { $false } }
+$second = @(Get-Blocks $pane)[1]
+$third = @(Get-Blocks $pane)[2]
+# The caret is in the task. A right-click on the heading, which is not being
+# typed in, with the button let go at once, as a script's is and a quick
+# hand's can be: the block's menu comes up all the same. (It did not: the
+# button coming up was told to the text that had just been replaced.)
+Send-RightClick $third
+Test-Ui 'emoji: a quick right-click on a block that is not being typed in brings up its menu' { Test-MenuOpen }
+Send-Keys '{ESC}'
+# And one held as long as a hand holds it, on the second line, well to the
+# right of its words: the caret goes to their end, and the menu is that block's.
+Send-RightClick $second -Slow
+Send-MenuClick $insertEmoji
+Test-Ui 'emoji: a right-click on text offers Insert Emoji, and it opens the panel' { Test-PanelOpen }
+# The keyboard is in the panel's field: a word typed finds, and Enter takes the first.
+Send-Text 'fox'
+Send-Keys '{ENTER}'
+Test-Ui 'emoji: a word typed and Enter put the emoji where the click was, and the panel is gone' {
+    (Get-UiName $second) -eq ('A second line.' + $fox) -and -not (Test-PanelOpen)
+}
+# All of the block's words selected, and a right-click inside them: they
+# stay selected, and the emoji takes their place, as typing would.
+Send-Keys '^a'
+$secondRect = Get-UiRect $second
+Send-RightClick $second -Right (30 - [int]($secondRect[2] / 2))
+Send-MenuClick $insertEmoji
+Send-Text 'rocket'
+Send-Keys '{ENTER}'
+Test-Ui 'emoji: a right-click inside what was selected puts the emoji over it' { (Get-UiName $second) -eq $rocket }
+# From the Format menu it goes at the caret. Down goes from the field into
+# the pictures (what was chosen lately comes first: the rocket, then the
+# fox), Right moves along them, and Enter chooses.
+Invoke-UiMenu 'Format' ('Emoji' + [char]0x2026)
+$null = Wait-Ui { Test-PanelOpen }
+Send-Keys '{DOWN}'
+Send-Keys '{RIGHT}'
+Send-Keys '{ENTER}'
+Test-Ui 'emoji: the arrow keys move among the pictures, and Enter chooses' { (Get-UiName $second) -eq ($rocket + $fox) }
+# A click on a picture chooses it.
+Invoke-UiMenu 'Format' ('Emoji' + [char]0x2026)
+$null = Wait-Ui { Test-PanelOpen }
+Send-Click ('Emoji:' + $grinning)
+Test-Ui 'emoji: a click on a picture chooses it' { (Get-UiName $second) -eq ($rocket + $fox + $grinning) -and -not (Test-PanelOpen) }
+# Esc takes the panel away, and the keyboard is back in the text.
+Invoke-UiMenu 'Format' ('Emoji' + [char]0x2026)
+$null = Wait-Ui { Test-PanelOpen }
+Send-Keys '{ESC}'
+Send-Text '!'
+Test-Ui 'emoji: Esc takes the panel away and typing goes on in the text' { (Get-UiName $second) -eq ($rocket + $fox + $grinning + '!') -and -not (Test-PanelOpen) }
+# So does a click anywhere else in the window, which does what it would have
+# done. The panel hangs under the caret, in the second block: the first
+# block, above it, is not covered by it.
+Invoke-UiMenu 'Format' ('Emoji' + [char]0x2026)
+$null = Wait-Ui { Test-PanelOpen }
+Send-Click $first
+Send-Keys '{END}'
+Send-Text ' Still.'
+Test-Ui 'emoji: a click elsewhere in the window takes the panel away, and puts the caret where it was' {
+    -not (Test-PanelOpen) -and (Get-UiName $second) -eq ($rocket + $fox + $grinning + '!') -and (Get-UiName $first) -eq 'Pack the lantern. Twice over. Still.'
+}
 
 # --- 3. Quick Open by its key ---
 Send-Keys '^k'

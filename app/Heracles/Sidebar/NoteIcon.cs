@@ -13,13 +13,7 @@ internal static class NoteIcon
     /// Emoji in colour. WPF draws them in one colour, so this goes through
     /// the Emoji.Wpf library, as everything that only shows emoji does.
     /// </summary>
-    public static FrameworkElement EmojiText(string text, double size) => new global::Emoji.Wpf.TextBlock
-    {
-        Text = text,
-        FontSize = size,
-        VerticalAlignment = VerticalAlignment.Center,
-        HorizontalAlignment = HorizontalAlignment.Center,
-    };
+    public static FrameworkElement EmojiText(string text, double size) => Heracles.Emojis.EmojiGlyphs.Shown(text, size);
 
     private static string Symbol(NoteKind kind) => kind switch
     {

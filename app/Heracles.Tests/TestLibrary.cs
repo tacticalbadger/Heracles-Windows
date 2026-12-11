@@ -37,5 +37,7 @@ internal static class TestRun
     {
         var log = Path.Combine(Path.GetTempPath(), "heracles-tests-log", "heracles.log");
         Environment.SetEnvironmentVariable(AppPaths.LogPathVariable, log);
+        // Nor does an emoji chosen in a test become one the user "chose lately".
+        Heracles.Emojis.EmojiMemory.Standard = new Heracles.Emojis.EmojiMemory(null);
     }
 }

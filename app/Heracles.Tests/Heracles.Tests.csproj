@@ -34,6 +34,9 @@
     <Using Include="Xunit" />
     <Using Include="Heracles.Core" />
     <Using Include="Heracles.Support" />
+    <!-- As in the app's GlobalUsings.cs: "Emoji" alone is the namespace of
+         the library that draws emoji, not the core's record. -->
+    <Using Include="Heracles.Core.Emoji" Alias="CoreEmoji" />
   </ItemGroup>
 
   <ItemGroup>

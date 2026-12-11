@@ -3,6 +3,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
+using Heracles.Emojis;
 
 namespace Heracles.Editor;
 
@@ -80,8 +81,24 @@ internal sealed partial class BlockEditorController
         },
         undoable: false);
 
-    internal void ChooseEmoji(string id, UIElement from) =>
-        _ = new Heracles.Notes.IconPicker(from, Document.Block(id)?.Emoji, emoji => SetEmoji(id, emoji ?? "💡")) { IsOpen = true };
+    /// <summary>Ask for a callout's icon, in a panel by the icon it has.</summary>
+    internal void ChooseEmoji(string id, UIElement from)
+    {
+        if (!IsEditable || Document.Block(id) is not { } block) return;
+        var picker = new EmojiPicker(
+            EmojiPurpose.CalloutIcon,
+            emoji =>
+            {
+                ClosePanel();
+                if (emoji is not null) SetEmoji(id, emoji);
+            },
+            current: block.Emoji, memory: EmojiMemory)
+        {
+            Cancelled = ClosePanel,
+        };
+        ClosePanel();
+        closePanel = ShowPanel(picker, Rect.Empty, from);
+    }
 
     /// <summary>Add an empty line below a block and put the caret in it.</summary>
     internal void AddBlock(string after) => Edit((document, ids) =>
@@ -134,19 +151,20 @@ internal sealed partial class BlockEditorController
     /// <summary>What a block's text offers when it is right-clicked, besides what any text box does.</summary>
     internal IReadOnlyList<BlockMenuItem> TextMenu()
     {
-        if (!IsEditable || Selection is not EditorSelection.InText(var id, var start, var end)
-            || Document.Block(id) is not { } block || block.Kind == BlockKind.Code)
+        if (!IsEditable || Selection is not EditorSelection.InText(var id, var start, var end) || Document.Block(id) is not { } block)
         {
             return [];
         }
         var items = new List<BlockMenuItem>();
-        var link = CurrentLink;
-        if (start != end || link is not null)
+        // Links and marks are not for code.
+        var isCode = block.Kind == BlockKind.Code;
+        var link = isCode ? null : CurrentLink;
+        if (!isCode && (start != end || link is not null))
         {
             items.Add(new BlockMenuItem(link is null ? "Add Link…" : "Edit Link…", EditLink));
             if (link is not null) items.Add(new BlockMenuItem("Remove Link", () => SetLink(null)));
         }
-        if (start != end)
+        if (!isCode && start != end)
         {
             items.Add(new BlockMenuItem("Bold", () => Toggle(TextMark.Bold)));
             items.Add(new BlockMenuItem("Italic", () => Toggle(TextMark.Italic)));
@@ -154,7 +172,9 @@ internal sealed partial class BlockEditorController
             items.Add(new BlockMenuItem("Strikethrough", () => Toggle(TextMark.Strike)));
             items.Add(new BlockMenuItem("Code", () => Toggle(TextMark.Code)));
         }
-        items.Add(new BlockMenuItem("Copy Link to Block", () => CopyLinkToBlock(id)));
+        // Where the selection is now, as the menu opens: see ChooseEmoji.
+        items.Add(new BlockMenuItem("Insert Emoji…", () => ChooseEmoji(id, start, end)));
+        if (!isCode) items.Add(new BlockMenuItem("Copy Link to Block", () => CopyLinkToBlock(id)));
         return items;
     }
 
@@ -213,6 +233,20 @@ internal sealed partial class BlockEditorController
         var plain = new MenuItem { Header = "Paste as Plain Text", IsEnabled = IsEditable };
         plain.Click += (_, _) => PasteFromClipboard(plainOnly: true);
         menu.Items.Add(plain);
+    }
+
+    /// <summary>
+    /// Bring a text box's menu up where the pointer is, filled as it is
+    /// when Windows brings it up. For a right-click that Windows does not
+    /// answer: see <see cref="BlockEditorView.StaticTextRightPressed"/>.
+    /// </summary>
+    internal void OpenTextMenu(BlockTextBox box)
+    {
+        if (box.ContextMenu is not { } menu) return;
+        FillTextMenu(box, menu);
+        menu.PlacementTarget = box;
+        menu.Placement = PlacementMode.MousePoint;
+        menu.IsOpen = true;
     }
 
     // Copy and paste

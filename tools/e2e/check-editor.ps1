@@ -100,6 +100,36 @@ Invoke-UiMenu 'Edit' 'Redo'
 Invoke-UiMenu 'Edit' 'Redo'
 Test-Ui 'redo: both steps come back' { (Get-BlockKind $block) -eq 'heading 2' -and (Get-UiName $block) -eq 'Pack the lantern and the stove.' }
 
+# --- 3b. An emoji, from the panel ---
+# By number: this script is kept in plain ASCII, as is the menu item's ellipsis.
+$popper = [char]::ConvertFromUtf32(0x1F389)
+$waveMedium = [char]::ConvertFromUtf32(0x1F44B) + [char]::ConvertFromUtf32(0x1F3FD)
+$emojiItem = 'Emoji' + [char]0x2026
+function Get-Pictures { @(Get-UiIds -Prefix 'Emoji:' -Within 'EmojiPictures') }
+# Focusing a block puts the caret at its end.
+Set-UiFocus $block
+Invoke-UiMenu 'Format' $emojiItem
+Test-Ui 'emoji: Format > Emoji opens the panel, for the text' { (Find-UiShown -Id 'EmojiPanel') -and (Get-UiName 'EmojiName') -eq 'Choose an emoji' -and -not (Find-UiShown -Id 'EmojiRemove') }
+Set-UiValue 'EmojiSearch' 'party popper'
+$null = Wait-Ui { (Get-UiName (@(Get-Pictures)[0])) -eq 'party popper' }
+Invoke-Ui -Id (@(Get-Pictures)[0])
+Test-Ui 'emoji: the one chosen is typed where the caret was, and the panel is gone' {
+    (Get-UiName $block) -eq ('Pack the lantern and the stove.' + $popper) -and -not (Find-UiShown -Id 'EmojiPanel')
+}
+Invoke-UiMenu 'Edit' 'Undo'
+Test-Ui 'emoji: it is one step to undo' { (Get-UiName $block) -eq 'Pack the lantern and the stove.' }
+# A picture that comes in skin tones shows them all when it is opened
+# (which is what a right-click on it does): none, and the five.
+Set-UiFocus $block
+Invoke-UiMenu 'Format' $emojiItem
+Set-UiValue 'EmojiSearch' 'waving hand'
+$null = Wait-Ui { (Get-UiName (@(Get-Pictures)[0])) -eq 'waving hand' }
+& (Join-Path $E2e 'ui.ps1') expand -Id (@(Get-Pictures)[0]) 6>&1 | Out-Null
+Test-Ui 'emoji: a picture opened shows every skin tone of itself' { (Find-UiShown -Id 'EmojiBack') -and @(Get-Pictures).Count -eq 6 }
+Invoke-Ui -Id ('Emoji:' + $waveMedium)
+Test-Ui 'emoji: and the tone chosen is the one typed' { (Get-UiName $block) -eq ('Pack the lantern and the stove.' + $waveMedium) }
+Invoke-UiMenu 'Edit' 'Undo'
+
 # --- 4. A task ---
 Invoke-UiMenu 'Format' 'Task List'
 Test-Ui 'task: Task List makes the block a task, not yet done' { (Get-BlockKind $block) -eq 'todo' }

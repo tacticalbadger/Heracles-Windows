@@ -117,17 +117,25 @@ function Get-ShortPath([string]$path) {
 # The Rust compiler bakes source paths into the DLL, as panic locations. They
 # start with the profile folder, which is the account name, and the DLL is
 # handed to other people. So the prefixes are rewritten: cargo's folder
-# becomes "cargo", this checkout "heracles". Returns the environment variables
-# that make cargo do it.
+# becomes "cargo", this checkout "heracles", and rustup's folder "rustup".
+# Returns the environment variables that make cargo do it.
+#
+# rustup's folder is named only where the standard library's sources are
+# installed (the rust-src component, which an editor's Rust extension adds
+# by itself): the compiler then names those files where they are on this
+# machine, in every panic message of library code built into the DLL.
 function Get-PathScrubEnvironment {
     $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
     $cargoHome = $cargoHome.TrimEnd('\')
+    $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' }
+    $rustupHome = $rustupHome.TrimEnd('\')
     $separator = [string][char]0x1f
 
     $rustFlags = @()
     if ($env:CARGO_ENCODED_RUSTFLAGS) { $rustFlags += @($env:CARGO_ENCODED_RUSTFLAGS -split $separator) }
     elseif ($env:RUSTFLAGS) { $rustFlags += @($env:RUSTFLAGS -split '\s+' | Where-Object { $_ }) }
     $rustFlags += "--remap-path-prefix=$cargoHome=cargo"
+    $rustFlags += "--remap-path-prefix=$rustupHome=rustup"
     $rustFlags += "--remap-path-prefix=$Root=heracles"
 
     return @{ CARGO_ENCODED_RUSTFLAGS = ($rustFlags -join $separator) }
@@ -379,7 +387,10 @@ function New-Package {
         dotnet publish $project -c Release -r $Rid --self-contained true "-p:HeraclesBuild=$number" `
             -p:DebugType=none -p:DebugSymbols=false -o $stage --nologo -v minimal
     }
-    foreach ($needed in 'Heracles.exe', 'Heracles.dll', 'heracles_core.dll', 'Emoji.Wpf.dll', 'Heracles.png') {
+    # Licenses\Unicode.txt: the list of emoji in the core is made from
+    # Unicode's data files, whose license asks that its notice goes with
+    # every copy.
+    foreach ($needed in 'Heracles.exe', 'Heracles.dll', 'heracles_core.dll', 'Emoji.Wpf.dll', 'Heracles.png', 'Licenses\Unicode.txt') {
         if (-not (Test-Path (Join-Path $stage $needed))) { throw "the package is missing $needed" }
     }
     # Where updates come from and the key they are checked against, beside

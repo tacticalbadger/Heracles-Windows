@@ -17,20 +17,22 @@ It began as an Electron app. The Mac side was rebuilt as a native app
 version 0.4.0). On 2026-11-22 the owner decided the Windows side does the
 same: no Electron, the same core, feature parity with the Mac app.
 
-**The Mac app is the behavioural reference, at its commit `7ed9742`**
-(2026-12-02: its 0.5.3). The app was first built against `5dd0252`; on
+**The Mac app is the behavioural reference, at its commit `a5fb61d`**
+(2026-12-11: its 0.5.4). The app was first built against `5dd0252`; on
 2026-11-25 the sixteen commits to `91076bf` (its 0.4.0) were read and
 brought across, on 2026-12-02 the thirty-two after that, to `9551e24`
-(its 0.5.0 and 0.5.2: see "0.3.2" at the end of these notes), and later
-the same day the eleven after those (its 0.5.3, panes arranged by
-dragging: see "0.3.3"). When the design is silent, do what the Mac app
-does. Two places to read it:
+(its 0.5.0 and 0.5.2: see "0.3.2" at the end of these notes), later
+the same day the eleven after those, to `7ed9742` (its 0.5.3, panes
+arranged by dragging: see "0.3.3"), and on 2026-12-11 the eight after
+those (its 0.5.4, every emoji: see "0.5.4"). **From 0.5.4 on a Windows
+version carries the Mac's number** (see Decisions). When the design is
+silent, do what the Mac app does. Two places to read it:
 
 - The Mac repository itself, cloned beside this one (`..\Heracles`). Read
   it; never add it as a remote here and never push to it. **Its working
   tree may be behind**: `git fetch origin` there, then read from
   `origin/main` (`git show origin/main:macos/Sources/HeraclesApp/Updates.swift`,
-  `git log --oneline 7ed9742..origin/main` for what is new since). Fetching
+  `git log --oneline a5fb61d..origin/main` for what is new since). Fetching
   changes nothing of the owner's; do not pull or check out in his clone.
   Its `CHANGELOG.md` says what each of its versions gained, its
   `docs/status.md` what is built and what was never tried, and
@@ -216,6 +218,72 @@ need feature parity with a new build published".
   - **Split Left and Split Up are in a tab's menu only**, as on the Mac,
     not in the View menu.
 
+Owner, 2026-12-11 (in this repository's own session, for once): "the
+macOS version was updated today with full emoji support. get up to speed
+on both, and update the windows version to have feature parity. then
+build a new release with the same version (0.3.5) to signify it has
+feature parity". The Mac's release of that day is 0.5.4, not 0.3.5, and
+the Windows app was at 0.3.3, so he was asked which number was meant, and
+whether the release was to be published. His answers: "the windows app
+should have the same version as the macos app does right now", and to
+publish it.
+
+- **A Windows version carries the Mac's number, from 0.5.4 on.** This
+  app at a version does what the Mac app does at that version. 0.5.4 is
+  the release after 0.3.3, and nothing has the numbers between. This
+  replaces "Windows versions are numbered on their own" (below). Which
+  build is newer is still decided by the build number, the commit count,
+  so the jump changes nothing about updates. **Not decided, and his to
+  say when it comes up**: what a release that is Windows' alone is called
+  (a fix the Mac does not need), now that the next number up is the
+  Mac's to take.
+- **Parity with the Mac's 0.5.4: every emoji**, for a note's icon, a
+  callout's icon and in the text. The Mac's design is
+  `docs/superpowers/specs/2026-12-11-emoji-library-design.md` in its
+  repository: read it before touching `app\Heracles\Emoji`. Claude's
+  calls within it, each open to change:
+  - **The list is the core's, taken as it is** (`core/src/emoji`, the
+    Mac's files byte for byte). It is made in the Mac's repository, by
+    its `tools/emoji/generate.py` from Unicode's data files; that script
+    is not copied here. When Unicode has a new list, it arrives with the
+    Mac's core.
+  - **Which emoji this PC can draw is asked of the library that draws
+    them** (Emoji.Wpf, over the system's emoji font), where the Mac asks
+    its font. That is not the same as what Windows can show: the library
+    draws 261 flags of its own (Windows' font has none), and draws
+    nothing for a few emoji the font has. What it lays out as one
+    picture is offered and nothing else (`EmojiGlyphs.SystemDraws`): on
+    this PC 3,747 of Unicode's 3,963, shown as 1,907 of its 1,923
+    choices. "Found on Windows" has the rules and what is left out.
+  - **A note draws in colour exactly what the panel offers.** The emoji
+    in a line of text are found by the core's list
+    (`EmojiCatalog.Runs`), no longer by the library's own, which ends at
+    Emoji 15.0 and drew a newer emoji as its parts.
+  - **A picture's skin tones are shown in the panel itself**, in place
+    of everything else, with a button and Escape to go back. The Mac
+    brings up a menu; a menu of twenty-six rows is taller than many a
+    screen here. A screen reader, and a check, opens them by "expand".
+  - **The panel is a popup the app closes itself** (`PanelPopup`): at a
+    click anywhere else in the window, when the window is left, moved or
+    resized, and at Escape. A popup left to close by itself lets go the
+    moment the menu of skin tones opens its list.
+  - **What was chosen lately and the skin tone are kept in
+    `emoji.json`**, beside the log (`%LOCALAPPDATA%\Heracles`), where the
+    Mac has its preferences. A run on a test library keeps its own in
+    that library's folder, and the tests keep none.
+  - **The group buttons are symbols of the system's icon font**, where
+    the Mac has SF Symbols. Each was looked at before it was chosen.
+  - **Unicode's licence notice is `Licenses\Unicode.txt` beside the
+    program**, in every package; the package step refuses a build
+    without it.
+  - **A right-click on a block that is not being typed in brings up its
+    menu at once.** It used to move the caret and show nothing, and that
+    stood in the way of "Insert Emoji…": see "Found on Windows".
+  - **Not taken on**: emoji in the block being typed in are still drawn
+    in one colour (see "Known faults"). It is the first thing anyone
+    will see after choosing an emoji for the text, and it is its own
+    piece of work.
+
 Claude's calls about updates, open to change, **each easy to change before
 a version is out and hard after**, since every copy that is out goes on
 doing what it was built to do:
@@ -324,6 +392,8 @@ Claude's calls, open to change:
 - A click opens a link, as on the Mac.
 - Shortcuts are the Mac's with Ctrl for Command and Alt for Option.
 - Windows versions are numbered on their own. The first native one is 0.2.0.
+  (So it was until 0.3.3. From 0.5.4 a version is the Mac's: the owner,
+  2026-12-11, above.)
 - The exported `TaskPatch` is flat (a value plus a `clear_…` flag) because
   C# cannot express the nested optional the Mac's binding uses.
 - Supported from Windows 10 version 2004.
@@ -378,6 +448,10 @@ dragging notes in the sidebar until the Mac built it (0.3.2).
 core/                     heracles-core (Rust, edition 2024, UniFFI 0.32)
   src/doc/                block document model, HTML and Markdown conversion
   src/store/              SQLite schema, notes, boards, search, image store
+  src/emoji/              Unicode's list of emoji (data.tsv, written in the
+                          Mac's repository by its tools/emoji/generate.py,
+                          with Unicode's license notice beside it), and
+                          finding one in it
   src/transfer.rs         import and export of files
   src/legacy.rs           the importer of the original (Electron) app's library
   src/changes.rs          the change feed
@@ -422,10 +496,23 @@ app/
                           a card, the connecting panel, the duplicate
                           picker), GitHubCardViews (what is on GitHub about
                           a card, in the task window)
-    Notes/                NoteDetailView (a note's title, and its editor),
-                          EditorCoordinator (the app's end of an editor:
-                          loading, saving, pictures, links), IconPicker,
+    Notes/                NoteDetailView (a note's title, its icon, and its
+                          editor), EditorCoordinator (the app's end of an
+                          editor: loading, saving, pictures, links),
                           ReadOnlyDocument (a note's words, for tests)
+    Emoji/                every emoji. Its namespace is Heracles.Emojis:
+                          "Emoji" alone is taken (see "Found on Windows").
+                          EmojiCatalog (what this PC can offer of the
+                          core's list: EmojiPurpose, EmojiTile,
+                          EmojiSection, the search, the emoji in a line of
+                          text; EmojiMemory: what was chosen lately and
+                          the skin tone), EmojiGlyphs (whether this PC
+                          draws an emoji, asked of the library that draws
+                          them; the picture of one), EmojiPicker (the
+                          panel; EmojiGridView: the pictures, of which only
+                          those in sight are made; EmojiTileView;
+                          PanelPopup: a panel beside a view, taken away at
+                          a click anywhere else)
     Editor/               the editor. Its document model, no WPF in it:
                           JsonValue, RichText, EditorBlock (Block,
                           EditorDocument and its stored JSON, BlockIds),
@@ -535,7 +622,9 @@ tools/e2e/                make-fixture, launch, capture, ui (UI Automation
                           check-input (a minute and a half of REAL mouse
                           and keyboard), look-editor and look-boards
                           (pictures, light and dark), look-panes (pictures
-                          of panes being dragged, with the REAL mouse)
+                          of panes being dragged, with the REAL mouse),
+                          look-emoji (pictures of the panel emoji are
+                          chosen from, and of an emoji typed in a note)
 tools/publish.ps1         a GitHub release from the packages: checks, a
                           draft, the files and the feed, then published,
                           and the feed read back from where copies read
@@ -557,6 +646,7 @@ Swift tree to C# tree (`macos/Sources/HeraclesApp/` to `app/Heracles/`):
 | `SidebarView.swift`, `SwitcherView.swift` | `Sidebar/` |
 | `NoteDetailView.swift`, `EditorCoordinator.swift` | `Notes/` |
 | `Editor/*` | `Editor/` (file for file) |
+| `Emoji/*` | `Emoji/` (file for file; `EmojiPickerController.swift` is `EmojiPicker.cs`) |
 | `BoardView.swift`, `TaskDetailView.swift`, `TaskSupport.swift` | `Boards/` |
 | `Navigation.swift` | `Model/Navigation.cs` |
 | `Updates.swift` (over Sparkle) | `Updates/` (the app's own: see Decisions) |
@@ -592,6 +682,19 @@ Things that bite on this machine:
   from PowerShell.
 - The user's NuGet config has no package sources; a `nuget.config` in the
   repository must supply nuget.org.
+- **The standard library's sources are installed** (rustup's `rust-src`
+  component, since 2026-12-11: an editor's Rust extension adds it by
+  itself). With them there, the compiler names those files where they
+  are on this machine, under the profile folder, in the panic messages of
+  library code built into the DLL, and the first core build of that day
+  warned that the DLL "still names this machine's profile folder".
+  `Get-PathScrubEnvironment` in `tools\build.ps1` now rewrites rustup's
+  folder as it does cargo's. If that warning ever comes back, find what
+  is named before anything else: `tools\build.ps1 core`, then look in
+  `target\release\heracles_core.dll` for `Users\`. The package step
+  would have refused the build; nothing went out with a path in it.
+- Python is not installed (the name opens the Store). Shell one-liners
+  that want it use `sed`, or PowerShell.
 - **Never pipe the output of something that leaves a process running**
   unless that process was started through the shell: a child started with
   inherited handles keeps the pipe open and the caller hangs until it exits.
@@ -664,21 +767,22 @@ tools\e2e\launch.ps1 --e2e-seed       # ...with a few notes of every kind in it
 tools\e2e\launch.ps1 -Again --new-window   # a second copy while one runs: it hands over
 tools\e2e\capture.ps1                 # PNG of every Heracles window -> build\e2e\shots
 tools\e2e\ui.ps1 tree                 # also: find, invoke, expand, select, setvalue, focus, scroll, click, clickat, drag, keys, text
-tools\e2e\check-shell.ps1             # the scripted check of the window: 32 checks, exit code = failures
-tools\e2e\check-editor.ps1            # the scripted check of writing in a note: 15 checks
+tools\e2e\check-shell.ps1             # the scripted check of the window: 35 checks, exit code = failures
+tools\e2e\check-editor.ps1            # the scripted check of writing in a note: 20 checks
 tools\e2e\check-boards.ps1            # the scripted check of a board and a task: 39 checks
 tools\e2e\check-transfer.ps1          # the scripted check of File > Import and Export, through the system's dialogs: 10 checks
 tools\e2e\make-fixture.ps1 -Legacy    # a library folder holding only the Electron app's library, to be imported
 tools\e2e\check-legacy.ps1            # the scripted check of the first start on an Electron library: 20 checks
-tools\e2e\check-disc.ps1              # a packaged disc image, opened as a drive, and the app started from it: 22 checks (-Arch x64 for the other one)
+tools\e2e\check-disc.ps1              # a packaged disc image, opened as a drive, and the app started from it: 23 checks (-Arch x64 for the other one)
 tools\e2e\check-installer.ps1         # a packaged installer run for real: installed, started, its folder replaced as an update does, removed again (-Arch x64; -Keep keeps its logs). REFUSES when Heracles is installed for this account
 tools\e2e\check-update.ps1            # a whole update rehearsed from a package, with nothing real in it, and the two that must be refused: 31 checks, about six minutes (-Arch x64; -Look for pictures; -Theme light)
 tools\e2e\check-published-update.ps1  # AFTER a release: an old-looking copy with the real key takes the published update from GitHub: 11 checks (-Arch x64)
-tools\e2e\check-input.ps1             # REAL mouse and keyboard, for a minute and a half: typing, keys, clicks, drags (cards, tabs, panes, the sidebar's rows). 33 checks. Hands off while it runs
+tools\e2e\check-input.ps1             # REAL mouse and keyboard, for two minutes: typing, keys, clicks, right-clicks (the menu on text, an emoji from the panel), drags (cards, tabs, panes, the sidebar's rows). 41 checks. Hands off while it runs
 tools\e2e\check-github.ps1            # a packaged build's GitHub board, with nobody signing in: a test run says why it does not connect, a trial run is given a code by GitHub itself. 17 checks, needs the network (-Arch x64)
 tools\e2e\look-editor.ps1             # pictures of a note of every kind of block, dark and light -> build\e2e\shots\editor-*.png
 tools\e2e\look-boards.ps1             # pictures of a board and of a task, dark and light -> build\e2e\shots\board-*.png, task-*.png
 tools\e2e\look-panes.ps1              # pictures of panes in a row, of one HELD over where it would land (the tint), and let go, dark and light -> build\e2e\shots\panes-*.png. REAL mouse, a minute: hands off
+tools\e2e\look-emoji.ps1              # pictures of the panel emoji are chosen from (for an icon, a word typed and a skin tone, one picture's tones, the flags) and of an emoji typed in a note, dark and light -> build\e2e\shots\emoji-*.png. No mouse, no keys
 tools\e2e\launch.ps1 --e2e-seed --theme-light   # the app in light (or --theme-dark) whatever Windows is set to
 ```
 
@@ -701,10 +805,13 @@ input and the app: no automation pattern presses a key or drags. It moves
 the pointer, clicks, drags and types, in the app's own window on the
 fixture, for about a minute and a half. Run it after any change to how
 keys or the mouse are handled (the editor's typing, drags of blocks,
-cards, tabs, panes and dividers), and before a release; not as a matter
-of course, since the owner may be at the PC. (`look-panes.ps1` is the
+cards, tabs, panes and dividers, right-clicks), and before a release; not
+as a matter of course, since the owner may be at the PC. (`look-panes.ps1` is the
 other script that moves the real mouse: it holds a drag still so that
-the tint can be photographed. The same care.) It never copies or pastes. Its guards, all in
+the tint can be photographed. The same care.) From 0.5.4 it right-clicks
+too, on a note's text, and uses the panel of emoji with the keyboard and
+the mouse: the first real right-click any check made found that the menu
+did not come up (see "Found on Windows"). It never copies or pastes. Its guards, all in
 `ui.ps1`: nothing is typed or clicked unless the app is the foreground
 program; a click or a drag must begin and end over one of the app's own
 windows; and an element scrolled out of view is refused (scroll to it
@@ -820,8 +927,23 @@ looking at (one showed Quick Open white on white in dark mode).
   toggle's arrow), `Language:<blockId>` (a code block's language),
   `HandleAdd`, `LinkAddress`, `LinkRemove`. A block's id is the same in
   every pane that shows the note, so `find -Id Block:…` gives the first.
-  Quick Open: `Switcher`, `SwitcherQuery`, `SwitcherResult:<noteId>`. Icon
-  picker: `IconPicker`, `Icon:<emoji>`, `IconTyped`, `IconRemove`. Dialogs:
+  Quick Open: `Switcher`, `SwitcherQuery`, `SwitcherResult:<noteId>`. The
+  panel of emoji (for a note's icon by `NoteIcon:<leafId>`, a callout's by
+  its button "Change the icon", the text by Format ▸ Emoji… or Insert
+  Emoji… on a right-click): `EmojiPanel` (look `-Within` it),
+  `EmojiSearch` (a text box: set its value to look for a word),
+  `EmojiTone` (the menu of skin tones: `expand` it, then `select -Id
+  EmojiTone:<0 to 5> -Within EmojiTone`), `EmojiJump:<section's title>`
+  (`EmojiJump:Flags`; `DISABLED` while a word is looked for),
+  `EmojiPictures` (what the pictures are in), `Emoji:<the emoji itself>`
+  for each picture **in sight** (a button named by the emoji's name:
+  `invoke` chooses it, and `expand` shows its skin tones when it has
+  any; the rest are not made, so look for a word first), `EmojiName`
+  (the foot: the name of the one pointed at, or "Choose an icon"),
+  `EmojiRemove` (there only for a note that has an icon), `EmojiBack`
+  (there only while one picture's skin tones are shown). A script is
+  ASCII: spell an emoji `[char]::ConvertFromUtf32(0x1F680)` and the menu
+  items' ellipsis `[char]0x2026`. Dialogs:
   `PromptTitle`, `PromptInput`, `PromptOk`, `PromptCancel`, `ErrorText`,
   `ErrorOk`. `StartupError` shows only when the library did not open. The
   summary of an import: `ImportSummary`, `ImportSummaryCounts`,
@@ -1361,6 +1483,110 @@ rules, the Mica backdrop problem, and everything about the RDP control.
   themselves**; they are numbers now (`(char)0xE8A5`, `(char)0xE711`),
   and so is the grip's (`0xE7C2`, arrows four ways), which a test looks
   up in the system's icon font.
+- **"Emoji" is a name that is taken, twice** (0.5.4). The core's record
+  of one emoji is `Heracles.Core.Emoji`, and the library that draws them
+  has the namespace `Emoji.Wpf`, which stands at the top and wins:
+  `Emoji` written anywhere in the app or its tests is that namespace
+  ("is a namespace but is used like a type"). So the record goes by an
+  alias, `CoreEmoji` (`GlobalUsings.cs`, and a `Using` in the tests'
+  project file), and the app's own folder `Emoji\` has the namespace
+  `Heracles.Emojis`: a namespace `Heracles.Emoji` would hide the record
+  from every file in the app in the same way.
+- **Two more names the compiler reads otherwise.** A property called
+  `System` (`EmojiCatalog.System`) hides the namespace inside its class:
+  `System.Buffers.X` there is "does not contain a definition for
+  Buffers". Add a `using` and write the short name. And a parameter
+  called `from` cannot be followed by `with`: `from with { … }` is read
+  as the start of a query.
+- **What the library that draws emoji can and cannot draw** (Emoji.Wpf
+  0.3.4 over Segoe UI Emoji, measured on this PC, Windows 11 build 26300;
+  its source was read by decompiling it, with `ilspycmd` put under
+  `build\spikes\tools`).
+  - **It finds emoji in text by a list of its own, Emoji 15.0** (its
+    `EmojiData.MatchOne`): 428 of today's 3,963 it does not know whole,
+    and drew as their parts. It draws any sequence it is handed
+    (`EmojiInline.Text`, or `Emoji.Wpf.Image.SetSource` on a
+    `DrawingImage`), so the app finds them itself (`EmojiCatalog.Runs`)
+    and hands them over. `NoteIcon.EmojiText` no longer uses the
+    library's own text block for one emoji, for the same reason.
+  - **Its `CanRender` is not "is one picture".** It says yes to
+    anything with no missing glyph and no joiner left standing: a letter,
+    two emoji, a face with a skin tone it does not take. And yes to the
+    flag of Sark, which comes out as the letters CQ.
+  - **Flags are its own drawings, not the font's** (`Win11Flags`, 268 of
+    them, England, Scotland and Wales included): Windows' font has no
+    flags. A flag it has no drawing of is letters side by side.
+  - **A kiss, and a couple with a heart, between a woman and a man, two
+    women or two men, and either of them in two skin tones, are drawn as
+    nothing**: 196 forms. The font lays each out as three glyphs whose
+    moves of the pen add up to nothing, and the library draws in a room
+    as wide as that sum. (Windows itself draws them.) They were blank in
+    notes before 0.5.4 too, and nobody had noticed.
+  - **A family is drawn wider than one emoji**, as its people moved
+    together: up to 1.81 wide. That is how Windows draws one. The panel
+    fits it into its place.
+  - **Two people in two skin tones are two glyphs**, one over the other,
+    in the room of one, as on the Mac. Counting glyphs would drop them.
+  - So `EmojiGlyphs.SystemDraws` reads the font's layout of the text: no
+    missing glyph, no joiner, and more than half and less than 1.95 of an
+    emoji wide; a flag only if the library has a drawing of it.
+    **The layout is read from a method of the library that is not
+    public** (`EmojiTypeface.MakeGlyphPlanList`, by reflection). A test
+    says whether it is still there (`TheLayoutOfTheFontIsThereToBeRead`);
+    without it the catalog falls back on `CanRender`, and offers the
+    blank ones. Look at that test before changing the library's version.
+  - What that leaves out on this PC: the nine emoji of Emoji 18.0 (the
+    font has none of them yet), the six kisses and couples named above,
+    the pairings in two tones of the two that are left, and Sark. On an
+    older Windows it will be more; the font is asked, not the version.
+  - **The library is not safe to use from two threads**: it keeps what
+    it has worked out in plain dictionaries. Everything that asks it is
+    on the windows' thread, and every test that does runs in `Sta.Run`.
+- **A right-click on a block that was not being typed in showed no
+  menu** (found 2026-12-11 by the first real right-click any check had
+  made; the notes had listed context menus as never tried). The static
+  text is replaced by the text box as the button goes down, and Windows
+  brings a text box's menu up only for a click that went down in it. The
+  editor now brings the menu up itself when the button is let go
+  (`BlockEditorView.StaticTextRightPressed`, `AnswerRightRelease`).
+  **And the button being let go is told to one of two places.** Let go
+  at once, as a script's click is and a quick hand's can be, the pointer
+  is still held to be over the static text, which is no longer in the
+  window: the event goes to that text alone, and nothing in the window
+  hears of it (seen in the log: a button down, and no button up). Let go
+  a tenth of a second later, it goes to the text box, by way of the
+  page. Both places answer. `ui.ps1 click` lets go at once; `-Slow`
+  holds the button as long as a hand does, and `check-input.ps1` makes
+  one right-click of each kind.
+- **A real click lands on whatever is on top.** A check that clicked
+  "somewhere else" to send the panel of emoji away clicked the middle of
+  a block the panel was covering, and so clicked the panel. `ui.ps1`
+  refuses a place that is off the screen or over another program; it
+  cannot know that one of the app's own windows is in the way. Choose
+  what a check clicks with the popup in mind (`-ToX` and `-ToY` move a
+  click off an element's middle).
+- **A popup that closes by itself closes when something in it opens a
+  list.** `StaysOpen` off, a popup goes at the first click that is not
+  its own, and the open list of a combo box (the skin tones) is a window
+  of its own. `PanelPopup` keeps the popup open and takes it away
+  itself. Two more things from the same menu: **an item whose content is
+  a view is shown, once chosen, as a copy of that view in the list, cut
+  off after the list has been open** (give the items the picture itself
+  and a template: `EmojiPicker.HandTemplate`); and **automation finds
+  the open list's copy of an item first, which cannot be selected**
+  ("Unsupported Pattern"): `ui.ps1 select -Id EmojiTone:3 -Within
+  EmojiTone`.
+- **The pictures in the panel are made only while in sight**
+  (`EmojiGridView`): where each one is, made or not, is arithmetic, and
+  the scroll view says what can be seen. An emoji scrolled away is not
+  in the automation tree. `ScrollChanged` does arrive in a test with no
+  window, once the views are laid out and the dispatcher has run
+  (`PickerHarness.Layout`).
+- **The fixture's window opens partly above the top of the screen on
+  this PC** (its top at -124 pixels). A picture taken of the screen
+  where the window is (`capture.ps1 -Screen`, which `look-emoji.ps1`
+  needs, since the panel is a window of its own) has a blank band at its
+  top for that reason. Not looked into.
 
 ## For the Mac repository
 
@@ -1368,15 +1594,19 @@ Core changes made here that the Mac repository can take. Each is portable:
 the core's own tests pass with it on Windows, and nothing is behind a
 Windows-only switch except where a comment says so.
 
-As of 2026-12-02 the core here is the Mac's at `9551e24` (its 0.5.2)
+As of 2026-12-11 the core here is the Mac's at `a5fb61d` (its 0.5.4)
 plus changes 2 and 3 below, which the Mac has still to take. Nothing else
 differs: `core/src/ffi.rs`, `model.rs` and `store/tasks.rs` are the only
 files that are not the Mac's byte for byte, and `core/uniffi.toml` is
 only here. (How the Mac's core is brought over is at the top of this
-file. Before that day the core was the Mac's at `91076bf`.) **The Mac's
-0.5.3 (`7ed9742`) changed nothing in the core**, so this is its core as
-of that commit too: `git diff --name-only 9551e24 7ed9742 -- core` in its
-repository names no file.
+file. Before 2026-12-02 the core was the Mac's at `91076bf`, and from
+then to 2026-12-11 at `9551e24`, its 0.5.2: the Mac's 0.5.3 changed
+nothing in the core.) **The Mac's 0.5.4 added the list of emoji and
+touched none of the three files**: `core/src/emoji/` (three files),
+`core/tests/emoji.rs` and one line of `core/src/lib.rs` were copied as
+they are, with no merge. The list is made by the Mac's
+`tools/emoji/generate.py`, which is not here: a new list from Unicode
+arrives with the Mac's core.
 
 1. **`file://` picture URLs** (`core/src/transfer.rs`, one line of
    `core/tests/import_export.rs`). **Taken by the Mac** (its files are now
@@ -1521,6 +1751,49 @@ Not brought over from 0.5.3, on purpose: the watch on the mouse button
 and "a drop the window lost track of" (Windows says when a drag is over:
 see Decisions), `--snapshot`'s two new pictures (`look-panes.ps1` here),
 and the anchor view its window check finds a window's panes by.
+
+From the Mac's 0.5.4 (built 2026-12-11, in 0.5.4, the first Windows
+version to carry the Mac's number):
+
+- [x] Every emoji can be chosen: the panel a note's icon is chosen from,
+      and a callout's, holds Unicode's whole list in its nine groups,
+      under headings, with a button that jumps to each; a word typed
+      finds one by its name or another word for it, and Enter takes the
+      first; Down goes into the pictures, the arrow keys move, Enter or
+      Space chooses; what was chosen lately comes first, then what the
+      old panels offered, as Suggested (the Mac's tests of the catalog,
+      of the panel and of the editor, carried over, with the panel laid
+      out in no window; `check-shell.ps1` and `check-editor.ps1` in the
+      real window by automation; **typing in the field, Enter, the arrow
+      keys and a click on a picture by a real keyboard and mouse**, in
+      `check-input.ps1`; looked at in dark and in light,
+      `look-emoji.ps1`)
+- [x] Skin tones: a menu in the panel, remembered; every tone of one
+      picture, and every pairing of two, on a right-click (here shown in
+      the panel itself: see Decisions). **The menu has been opened by
+      automation and never by a mouse, and no real right-click has been
+      made on a picture**: "expand" stands in for it.
+- [x] Insert Emoji… in the menu on text, in a code block too, and
+      Emoji… in the Format menu; it goes where the click was, or over
+      what was selected (tests; **a real right-click, both ways**, in
+      `check-input.ps1`)
+- [x] An emoji this PC has no picture for is left out (the rule in
+      tests; what it comes to on this PC measured: see "Found on
+      Windows". **Never run on Windows 10, or on any font but this
+      PC's**)
+- [x] The list is the core's, and Unicode's licence notice goes with
+      the app (`check-disc.ps1` reads it on the disc)
+
+Not brought over from 0.5.4, on purpose: `Workspace.iconPanel` and
+`chooseIcon(for:in:)`, which are there for the Mac's window check, which
+cannot press a button (here a check presses the note's icon by
+automation, and the note's view holds its own panel); the menu of a
+picture's tones (shown in the panel: see Decisions); `--snapshot`'s two
+new pictures (`look-emoji.ps1` here); `tools/emoji/generate.py` (the
+list is made in the Mac's repository); and warming the catalog at start
+on another thread (here it takes a twentieth of a second, the library
+that draws emoji is not safe on two threads, and the first note drawn
+asks for it anyway).
 
 What the Mac's 0.5.0 lists that was here already, having come from here:
 columns renamed and moved, a task in a window of its own, New Window,
@@ -1808,6 +2081,35 @@ swaps in the text box and puts the caret where the click was.
 
 ## Not verified
 
+- **The panel of emoji under a person's hand (0.5.4).** A script has
+  used it with a real keyboard and mouse (`check-input.ps1`: a
+  right-click on text, quick and held, Insert Emoji…, a word typed in
+  the field, Enter, the arrow keys, a click on a picture, Escape, a
+  click elsewhere), and it was looked at in pictures. Nobody has used it.
+  Never done by any mouse: the wheel over the pictures, the bar that
+  scrolls them, the menu of skin tones opened and a tone clicked, a
+  right-click on a picture, a button that jumps to a group, Remove, the
+  callout's button, the panel opened near the bottom or the right edge
+  of the screen (Windows moves a popup that would not fit; where it
+  ends up was not looked at), and the window moved or resized while it
+  is up (it should go away). Never done at all: the menu key on a
+  picture; a second window of the app, each with a panel; a screen
+  reader reading it; an input method typing in its field; any display
+  scaling but this PC's.
+- **Which emoji an older Windows is offered.** The font is asked, so a
+  PC whose font has fewer pictures should be offered fewer, and Windows
+  10's emoji font is of another design altogether. It has only run on
+  this PC (Windows 11, build 26300). The x64 build asks the same font
+  through the same code, under emulation here.
+- **A real right-click at a person's pace.** The script makes one that
+  lets go at once and one that holds for 130 ms, and the menu comes up
+  for both, each by its own way (see "Found on Windows"). A hand is
+  somewhere between, or slower.
+- **A library with thousands of notes at first start.** The catalog is
+  worked out once, when the first note with an emoji is drawn (some
+  fifty milliseconds here, after the library that draws emoji has
+  loaded, which it did at start before this version too). Not measured
+  on a slow PC.
 - **Panes dragged by a person (0.3.3).** A real mouse has dragged them,
   but a script's: `check-input.ps1` moves the pointer in thirty even
   steps and lets go after a third of a second. Nobody has done it by
@@ -1825,6 +2127,9 @@ swaps in the text box and puts the caret where the click was.
 - **The installers of 0.3.3 were not run**, like 0.3.2's and for the same
   reason (`check-installer.ps1` refuses on a PC where Heracles is
   installed). `tools\installer\Heracles.iss` is unchanged since 0.3.1.
+  **Nor were those of 0.5.4**: three releases now. What is new in the
+  folder an installer carries is one file in a folder of its own
+  (`Licenses\Unicode.txt`), and the script takes the folder whole.
 - **The GitHub board after a sign-in (0.3.2). This is the big one.**
   Signing in needs a person at github.com, with the owner's account, and
   no session has one. So from the Windows app nobody has ever: typed the
@@ -1931,7 +2236,9 @@ swaps in the text box and puts the caret where the click was.
   typed that text into itself), which is fixed. **It is a script, and it
   did only those things.** What follows is still untried.
 - **Under a real hand, never yet tried**: the context menus (sidebar rows,
-  tabs, a card, a column's header, a comment, a block, selected text);
+  tabs, a card, a column's header, a comment, a block, selected text;
+  the menu on a note's text has since been brought up by a script's real
+  right-click, in 0.5.4, which is how it was found not to come up);
   Ctrl-click to open beside; the block handle appearing under the pointer,
   its grip dragging a block, and a column's grip; a drag selecting text
   within a block; whole blocks selected by dragging; the link panel; the
@@ -2062,7 +2369,31 @@ Found and not yet fixed. Each is small; none loses data.
 - **Emoji in the block being typed in are drawn in one colour**, as
   outlines, and in colour again when the caret leaves. This was the plan
   (a text box counts characters, and a colour emoji is not one); the
-  library's inline has still to be tried inside the text box.
+  library's inline has still to be tried inside the text box. **From
+  0.5.4 it is the first thing anyone sees after choosing an emoji for
+  the text**: it lands as an outline beside the caret. The release
+  notes say so. It is the next thing worth doing about emoji.
+- **A few emoji are not offered though Windows has them**, because the
+  library that draws emoji draws nothing for them: a kiss, and a couple
+  with a heart, between a woman and a man, two women or two men, and
+  the kiss and the couple that name nobody in two skin tones. One that
+  is already in a note (typed with Windows' own panel, or on the Mac) is
+  drawn as its parts, in one colour. Before 0.5.4 it was drawn as
+  nothing at all. See "Found on Windows".
+- An emoji newer than this PC's font (Emoji 18.0's nine, on this one)
+  and the flag of Sark are not offered, on purpose. In a note that has
+  one, from a newer system, it is a box or two letters, as any text is
+  that the font does not know.
+- In the panel a family is drawn smaller than the emoji around it:
+  Windows draws one wider than an emoji, and it is fitted to its place.
+- Nothing on a picture shows that it comes in skin tones until it is
+  pointed at (the foot then says "right-click for skin tones"), and a
+  screen reader is told only that it can be expanded.
+- The panel finds an emoji by English words only, as on the Mac.
+- A letter can no longer be made a note's icon, as on the Mac: the field
+  that took one is a search now. A note that has a letter keeps it.
+- The panel of emoji does not follow the window: moved or resized, the
+  window takes it away.
 - Text copied from an app that offers only RTF is pasted as plain text.
   The Mac converts RTF first.
 - Text cannot be dragged out of or into a block's text. (Picture files can
@@ -2119,9 +2450,59 @@ package and check everything again, since the build number is the commit
 count. The status a session is shown when it starts says nothing of what
 is on GitHub.
 
+**0.5.4 (2026-12-11): every emoji, the Mac's 0.5.4, and from now on the
+Mac's version number.** On the owner's word (quoted under Decisions, with
+what he answered when asked which number). What changed:
+
+- **The core is the Mac's at `a5fb61d`**: `core/src/emoji/` (Unicode's
+  list, its licence notice, and finding an emoji in the list),
+  `core/tests/emoji.rs`, one line of `lib.rs`. Copied, no merge. The
+  library is not touched: no change of form, and 0.3.3 opens what 0.5.4
+  wrote.
+- **The panel** (`app\Heracles\Emoji`, three files): what this PC can
+  offer of the list, the panel itself, and what it remembers. It takes
+  the place of `Notes\IconPicker.cs`, which is gone.
+- **In the editor**: Insert Emoji… in the menu on text (in code too),
+  Format ▸ Emoji…, a callout's icon from the panel, and a note's text
+  drawing in colour what the panel offers (`EditorTheme.Inlines` finds
+  emoji by the core's list now).
+- **A right-click on a block that is not being typed in brings its menu
+  up** (`BlockEditorView.Mouse.cs`): it did not, before.
+- `tools\build.ps1`: rustup's folder is rewritten in the DLL as cargo's
+  is (see "Dev machine": the build of that morning named the profile
+  folder), and the package must hold `Licenses\Unicode.txt`.
+- Checks: `check-shell.ps1` (35, the icon by the panel), `check-editor.ps1`
+  (20), `check-input.ps1` (41: eight new, with real right-clicks),
+  `check-disc.ps1` (23), `look-emoji.ps1` (new), and `ui.ps1 click`
+  gained `-Slow`, `-ToX` and `-ToY`.
+- `VERSION` is 0.5.4. The README, release notes for 0.5.4, these notes.
+
+How it was checked before this commit, all on the ARM64 dev PC:
+
+- 350 Rust tests (18 of them the list's own) and 995 app tests pass, 88
+  of them new; 2 are skipped unless asked for, as before. No warnings.
+  Eight rules of the catalog and the panel were broken on purpose, one
+  each, after their tests had passed at the first run: eight tests
+  failed, one each.
+- On the dev build, against the fixture: `check-shell` 35, `check-editor`
+  20, `check-boards` 39, `check-transfer` 10, `check-legacy` 20, and
+  **`check-input` 41, with the real mouse and keyboard** (run four
+  times that day: twice it stopped at the first right-click, which is
+  how the missing menu was found and then how its second cause was;
+  once the check itself clicked the wrong place).
+- **Looked at** (`look-emoji.ps1`, dark and light, sixteen pictures): the
+  panel for an icon, a word typed with a skin tone chosen, one picture's
+  tones, the flags, the panel for the text, and the emoji typed. One
+  fault was found by looking: the menu of skin tones showed its chosen
+  hand cut off once its list had been open.
+- Not done: see "Not verified" (nobody has used the panel; no Windows
+  but this one; the installers were not run).
+
+How the release went is at the very end of these notes ("0.5.4").
+
 **0.3.3 (2026-12-02, later the same day as 0.3.2): panes arranged by
 dragging, the Mac's 0.5.3.** On the owner's word (quoted under
-Decisions). **The latest release is 0.3.3**:
+Decisions). **The latest release was then 0.3.3**:
 https://github.com/tacticalbadger/Heracles-Windows/releases/tag/v0.3.3,
 the tag `v0.3.3` at commit `4c27b8d`, build 56, with an installer, a disc
 image and an update archive for each processor, `update-feed.json` and

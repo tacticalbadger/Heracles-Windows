@@ -2,6 +2,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Heracles.Editor;
+using Heracles.Emojis;
 using Heracles.Model;
 using Heracles.Sidebar;
 using Heracles.Workspaces;
@@ -26,6 +27,9 @@ internal sealed class NoteDetailView : DockPanel
     private Heracles.GitHub.GitHubBoardView? githubBoard;
     private Note note;
     private bool updating;
+
+    /// <summary>The panel of emoji, while it is up for this note's icon.</summary>
+    private PanelPopup? iconPanel;
 
     public string NoteId => note.Id;
 
@@ -87,6 +91,8 @@ internal sealed class NoteDetailView : DockPanel
     /// <summary>Show the note as it is now. Called whenever the library or a document changes.</summary>
     public void Update(Note current)
     {
+        // A panel of emoji up for the note this pane showed before was for that note.
+        if (current.Id != note.Id) iconPanel?.Close();
         note = current;
         iconButton.Content = string.IsNullOrWhiteSpace(note.Icon)
             // The icon font's face: a note with no icon of its own.
@@ -149,6 +155,7 @@ internal sealed class NoteDetailView : DockPanel
     /// <summary>The view is going: what was typed and not yet saved is saved now.</summary>
     public void Close()
     {
+        iconPanel?.Close();
         CommitTitle();
         coordinator?.Dispose();
         coordinator = null;
@@ -159,8 +166,25 @@ internal sealed class NoteDetailView : DockPanel
         if (title.Text != note.Title && !note.Trashed) model.Rename(note.Id, title.Text);
     }
 
+    /// <summary>
+    /// Ask for the note's icon, in the panel of emoji, by the icon it has.
+    /// A note in the trash keeps the icon it has: its button is off.
+    /// </summary>
     private void ChooseIcon()
     {
-        new IconPicker(iconButton, note.Icon, icon => model.SetIcon(note.Id, icon)) { IsOpen = true };
+        iconPanel?.Close();
+        if (note.Trashed) return;
+        var chosenFor = note.Id;
+        var picker = new EmojiPicker(
+            EmojiPurpose.NoteIcon,
+            icon =>
+            {
+                iconPanel?.Close();
+                model.SetIcon(chosenFor, icon);
+            },
+            current: note.Icon, canRemove: !string.IsNullOrEmpty(note.Icon));
+        picker.Cancelled = () => iconPanel?.Close();
+        iconPanel = PanelPopup.Show(picker, iconButton);
+        picker.TakeKeyboard();
     }
 }

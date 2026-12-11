@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
@@ -191,17 +190,22 @@ internal static class EditorTheme
                 if (index > 0) yield return Marked(new LineBreak(), span.Style, block);
                 var line = lines[index];
                 if (line.Length == 0) continue;
-                if (!emoji || block.Kind == BlockKind.Code || !MayHoldEmoji(line))
+                // The emoji are found by the core's list, as the panel they
+                // are chosen from has them, and only those this PC has a
+                // picture for. The library that draws them has a list of its
+                // own, an older one: a newer emoji would come out as its parts.
+                var known = Heracles.Emojis.EmojiCatalog.System;
+                if (!emoji || block.Kind == BlockKind.Code || !known.MayHold(line))
                 {
                     yield return Marked(new Run(line), span.Style, block);
                     continue;
                 }
                 var at = 0;
-                foreach (Match match in global::Emoji.Wpf.EmojiData.MatchOne.Matches(line))
+                foreach (var (start, length) in known.Runs(line))
                 {
-                    if (match.Index > at) yield return Marked(new Run(line[at..match.Index]), span.Style, block);
-                    yield return ColourEmoji(match.Value, span.Style, block);
-                    at = match.Index + match.Length;
+                    if (start > at) yield return Marked(new Run(line[at..start]), span.Style, block);
+                    yield return ColourEmoji(line.Substring(start, length), span.Style, block);
+                    at = start + length;
                 }
                 if (at < line.Length) yield return Marked(new Run(line[at..]), span.Style, block);
             }
@@ -219,18 +223,6 @@ internal static class EditorTheme
         var inline = new global::Emoji.Wpf.EmojiInline { Text = emoji, FontSize = FontFor(block).Size, Foreground = Brushes.Black };
         inline.SetValue(MarksProperty, style);
         return inline;
-    }
-
-    private static bool MayHoldEmoji(string text)
-    {
-        var starts = global::Emoji.Wpf.EmojiData.MatchStart;
-        foreach (var character in text)
-        {
-            // Digits and the like begin keycap emoji and little else: not
-            // worth looking for in every paragraph that has a number in it.
-            if (character > 0xFF && starts.Contains(character)) return true;
-        }
-        return false;
     }
 
     /// <summary>

@@ -12,7 +12,12 @@ namespace Heracles.Support;
 /// and not in the library; a run on a test library keeps its own, inside
 /// that library's folder, and never touches the real app's.
 /// </param>
-internal sealed record AppLocations(string DataDirectory, string LogPath, bool IsTestLibrary, string UpdatesDirectory);
+/// <param name="EmojiPath">
+/// The emoji chosen lately and the skin tone. They are the person's on this
+/// PC and not part of their notes, so they are beside the log too; a run on
+/// a test library keeps its own, as it does for updates.
+/// </param>
+internal sealed record AppLocations(string DataDirectory, string LogPath, bool IsTestLibrary, string UpdatesDirectory, string EmojiPath);
 
 /// <summary>
 /// Where the app keeps its files. The library folder is the one the original
@@ -38,7 +43,8 @@ internal static class AppPaths
             trial ?? Path.Combine(appData, "Heracles"),
             Override(LogPathVariable) ?? Path.Combine(localAppData, "Heracles", "heracles.log"),
             IsTestLibrary: trial is not null,
-            UpdatesDirectory: trial is not null ? Path.Combine(trial, "updates") : Path.Combine(localAppData, "Heracles", "updates"));
+            UpdatesDirectory: trial is not null ? Path.Combine(trial, "updates") : Path.Combine(localAppData, "Heracles", "updates"),
+            EmojiPath: Path.Combine(trial ?? Path.Combine(localAppData, "Heracles"), "emoji.json"));
     }
 
     // Static fields are initialised in the order written: this one first, so
@@ -55,6 +61,8 @@ internal static class AppPaths
     public static bool IsTestLibrary => Current.IsTestLibrary;
 
     public static string UpdatesDirectory => Current.UpdatesDirectory;
+
+    public static string EmojiPath => Current.EmojiPath;
 
     /// <summary>The windows that were open, kept beside the library they show.</summary>
     public static string WindowsPath => Path.Combine(DataDirectory, "windows.json");

@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
+using Heracles.Emojis;
 
 namespace Heracles.Editor;
 
@@ -12,6 +13,9 @@ internal abstract record EditorFormat
     public sealed record OfMark(TextMark Mark) : EditorFormat;
 
     public sealed record OfLink : EditorFormat;
+
+    /// <summary>The app's own panel, with every emoji. The system's is Windows' own (the Windows key and a full stop).</summary>
+    public sealed record OfEmoji : EditorFormat;
 
     public sealed record OfBlock(BlockTarget Target) : EditorFormat;
 }
@@ -830,6 +834,11 @@ internal sealed partial class BlockEditorController
             case EditorFormat.OfLink:
                 EditLink();
                 break;
+            case EditorFormat.OfEmoji:
+                // At the caret, or over the selection. Whole blocks selected
+                // are no place for one.
+                if (Selection is EditorSelection.InText(var id, var start, var end)) ChooseEmoji(id, start, end);
+                break;
             case EditorFormat.OfBlock(var target):
                 TurnCurrentBlock(target);
                 break;
@@ -974,10 +983,109 @@ internal sealed partial class BlockEditorController
         };
         remove.Click += (_, _) => Done(null);
         if (popup is not null) popup.IsOpen = false;
+        ClosePanel();
         popup = panel;
         panel.IsOpen = true;
         field.Focus();
         field.SelectAll();
+    }
+
+    // Emoji
+
+    /// <summary>
+    /// Shows a small panel beside part of a view, and gives back the way to
+    /// take it away again. It goes away by itself at a click anywhere else.
+    /// A test puts its own in its place.
+    /// </summary>
+    internal Func<FrameworkElement, Rect, UIElement, Action> ShowPanel { get; set; } = (panel, part, view) =>
+    {
+        var shown = PanelPopup.Show(panel, view, part);
+        (panel as EmojiPicker)?.TakeKeyboard();
+        return shown.Close;
+    };
+
+    private EmojiMemory? emojiMemory;
+    private Action? closePanel;
+
+    /// <summary>
+    /// Where the emoji chosen lately and the skin tone are kept: the app's
+    /// own file, unless a test says otherwise.
+    /// </summary>
+    internal EmojiMemory EmojiMemory
+    {
+        get => emojiMemory ?? EmojiMemory.Standard;
+        set => emojiMemory = value;
+    }
+
+    /// <summary>Take away the panel that <see cref="ShowPanel"/> put up.</summary>
+    private void ClosePanel()
+    {
+        var close = closePanel;
+        closePanel = null;
+        close?.Invoke();
+    }
+
+    /// <summary>Where some of a text box's characters are, to show a panel by.</summary>
+    private static Rect Anchor(BlockTextBox box, int start, int end)
+    {
+        var from = box.PointerAt(start).GetCharacterRect(LogicalDirection.Forward);
+        var to = box.PointerAt(end).GetCharacterRect(LogicalDirection.Backward);
+        return from.IsEmpty || to.IsEmpty ? Rect.Empty : Rect.Union(from, to);
+    }
+
+    /// <summary>
+    /// Ask which emoji, in a panel by the place it will go, and type the
+    /// answer there.
+    ///
+    /// The place is the selection as the menu that asked found it. Windows'
+    /// own text box has by then done what the Mac editor has to do for
+    /// itself: a right-click inside what was selected left it selected, so
+    /// the emoji goes over it, as typing would, and a right-click anywhere
+    /// else put the caret where the click was.
+    /// </summary>
+    internal void ChooseEmoji(string id, int start, int end)
+    {
+        if (!IsEditable || Document.Block(id) is not { HasText: true }) return;
+        // The caret goes where the emoji will.
+        Select(EditorSelection.Text(id, start, end));
+        if (Selection is not EditorSelection.InText(var landed, var from, var to) || landed != id || Page.TextBoxFor(id) is not { } box)
+        {
+            return;
+        }
+        var picker = new EmojiPicker(
+            EmojiPurpose.Text,
+            emoji =>
+            {
+                ClosePanel();
+                if (emoji is not null) InsertEmoji(emoji, id, from, to);
+            },
+            memory: EmojiMemory)
+        {
+            Cancelled = () =>
+            {
+                ClosePanel();
+                // The keyboard goes back to the text it was taken from.
+                FocusedText?.Focus();
+            },
+        };
+        ClosePanel();
+        closePanel = ShowPanel(picker, Anchor(box, from, to), box);
+    }
+
+    /// <summary>
+    /// Type an emoji into a block's text, over part of it. It is typed as
+    /// the keyboard would type it, so it takes the style of the text it
+    /// lands in, and it is one step to undo.
+    /// </summary>
+    internal void InsertEmoji(string emoji, string id, int start, int end)
+    {
+        if (!IsEditable || emoji.Length == 0 || Document.Block(id) is not { HasText: true }) return;
+        Select(EditorSelection.Text(id, start, end));
+        if (Selection is not EditorSelection.InText(var landed, _, _) || landed != id || Page.TextBoxFor(id) is not { } box) return;
+        // Not part of a run of typing before it or after.
+        typing = null;
+        TypeInto(box, emoji);
+        typing = null;
     }
 
     // Changing blocks

@@ -8,6 +8,7 @@ uniffi::setup_scaffolding!();
 
 pub mod changes;
 pub mod doc;
+pub mod emoji;
 pub mod error;
 mod ffi;
 pub mod github;
@@ -17,6 +18,7 @@ pub mod store;
 mod transfer;
 
 pub use changes::{Change, ChangeObserver};
+pub use emoji::{Emoji, EmojiGroup, emoji_library, emoji_search, emoji_sequence_count, emoji_version};
 pub use error::{CoreError, Result};
 pub use github::*;
 pub use model::*;

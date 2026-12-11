@@ -194,6 +194,8 @@ public partial class MainWindow : Window
         format.Items.Add(Mark("_Strikethrough", Heracles.Editor.TextMark.Strike, "Ctrl+Shift+X"));
         format.Items.Add(Mark("_Code", Heracles.Editor.TextMark.Code, "Ctrl+E"));
         format.Items.Add(Ui.Item("_Link…", () => Editor()?.Apply(new Heracles.Editor.EditorFormat.OfLink()), "Ctrl+K"));
+        // The app's own panel, with every emoji. Windows' is its own: the Windows key and a full stop.
+        format.Items.Add(Ui.Item("_Emoji…", () => Editor()?.Apply(new Heracles.Editor.EditorFormat.OfEmoji())));
         format.Items.Add(new Separator());
         format.Items.Add(Kind("_Text", Heracles.Editor.BlockTarget.Paragraph, "Ctrl+Alt+0"));
         format.Items.Add(Kind("Heading _1", Heracles.Editor.BlockTarget.Heading(1), "Ctrl+Alt+1"));

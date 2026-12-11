@@ -15,6 +15,7 @@ The native app is a preview. Builds are published on the [releases page](https:/
 - **The build is not code-signed.** Windows will say it does not recognise the app. Choose **More info**, then **Run anyway**.
 - **From 0.3.0 on it updates itself.** It looks for a new version once a day and from **Help ▸ Check for Updates…**, shows what changed, and installs it when you agree. Installing restarts the app, after your notes are saved. **Check for Updates Automatically** turns the daily look off. An update is installed only if it carries the developer's signature. The app replaces its own folder, so the folder has to be somewhere it can change: run from the disc, it says that it cannot.
 - Version 0.2.1 and earlier cannot update themselves. Put a current version in by hand once, and later ones arrive in the app.
+- **A version number is the Mac app's**, from 0.5.4 on: this app at 0.5.4 does what the Mac app does at 0.5.4. Before that the Windows app had numbers of its own, 0.2.0 to 0.3.3, and 0.5.4 is the version after 0.3.3.
 - **Nobody has used it day to day yet.** It passes its automated tests and its scripted checks of the real window, one of which uses a real mouse and keyboard for a minute. That is not a person using it. What has been checked and what has not is written down, plainly, in [`CLAUDE.md`](./CLAUDE.md#not-verified).
 - If the original Heracles app (version 0.1) left a library on your PC, it is copied into the new database the first time the app starts. See [Data storage](#data-storage).
 
@@ -24,6 +25,7 @@ The native app is a preview. Builds are published on the [releases page](https:/
 - **Panes and tabs.** Split a window on any side, drag the dividers, and arrange the panes by dragging: a pane by the grip at the start of its row of tabs, or a tab by itself, onto any side of any pane, onto the side of a whole group of panes, or into another pane's tabs. Nothing limits how many panes there are, how deep they are split, or which way. Each window remembers its layout, and any number of windows can be open on the same library.
 - **Block editor.** Headings, lists, task lists, quotes, callouts, toggles, headings that fold what is under them, code blocks, images and column layouts, with the editor's own undo.
 - **Markdown as you type**, a slash menu of blocks that finds a block by the other words for it as well ("fold", "line", "checkbox"), and a Format menu with the usual shortcuts, underline among them.
+- **Every emoji.** A note's icon, a callout's icon and the text itself take any emoji in Unicode's list, from one panel: find one by a word, choose a skin tone, and see what you chose lately first. In the text it is **Insert Emoji…** on a right-click, or **Format ▸ Emoji…**. Emoji your PC has no picture for are left out. New in 0.5.4.
 - **Blocks you can pick up.** Each block has a handle to drag it, make columns with it, duplicate it, turn it into another kind of block, or copy a link to it. Whole blocks can be selected, copied and moved together.
 - **Kanban boards.** A todo list is a board with your own columns, which you can rename and reorder. Cards carry notes, priority, a due date, a deadline, labels, a location, reminders, comments and subtasks nested to any depth.
 - **GitHub issues as a board.** Connect a GitHub account and the issues of the repositories you choose become cards on one board, in GitHub's own statuses. Moving a card sets the status on GitHub, and what a card has besides stays on your PC. See [GitHub](#github).
@@ -147,6 +149,7 @@ app/Heracles/        the Windows app (C#, WPF)
   Sidebar/           the sidebar and Quick Open
   Notes/             a note in a pane
   Editor/            the block editor: its document model, and its views
+  Emoji/             the panel emoji are chosen from, and which of them this PC can draw
   Boards/            boards, tasks and reminders
   Updates/           updates over the air: the feed, its signature, fetching and installing
   Icon/              the app icon: its layers, shared with the Mac app, and its compiled forms
@@ -174,7 +177,7 @@ The app keeps everything in `%APPDATA%\Heracles\`:
 | `backups\` | The copy made of an earlier library before it was imported |
 | `windows.json` | The windows that were open, and their panes |
 
-Its log is `%LOCALAPPDATA%\Heracles\heracles.log`. Beside it, in `updates\`, is what the app remembers about updates and what it has downloaded of one.
+Its log is `%LOCALAPPDATA%\Heracles\heracles.log`. Beside it, in `updates\`, is what the app remembers about updates and what it has downloaded of one, and in `emoji.json` the emoji you chose lately and your skin tone: they are yours on this PC, not part of your notes.
 
 The original Heracles app (version 0.1) kept its library in the same folder, in `heracles.sqlite`. The first time the app starts and finds that file, it copies it into `backups\`, reads the copy, and brings the library into `heracles.db`. The old file is never changed.
 
@@ -195,3 +198,5 @@ $env:HERACLES_DATA_DIR = "$env:TEMP\heracles-trial"; build\app\win-arm64\Heracle
 Heracles is proprietary software, not open source. Copyright (c) 2026 tacticalbadger. All rights reserved.
 
 The source is public so that it can be read. You may download and run the released app. Copying, changing or redistributing the code or the app needs written permission. The terms are in [`LICENSE`](./LICENSE).
+
+The list of emoji in `core/src/emoji/data.tsv` is made from Unicode's data files. Those are Unicode's, used under the Unicode License v3, whose notice is in [`core/src/emoji/UNICODE-LICENSE.txt`](./core/src/emoji/UNICODE-LICENSE.txt) and in the app (`Licenses\Unicode.txt` beside the program). That license covers Unicode's data and nothing else here.

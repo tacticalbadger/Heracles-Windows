@@ -18,11 +18,21 @@ $script:UiPassed = 0
 $script:UiFailed = @()
 
 # The line ui.ps1 prints for an element, or $null if it is not there.
+#
+# Only a line that describes an element counts. ui.ps1 also says, in a line
+# of its own and with no error, that the app is not running at all, and an
+# element that went away while it was being described is "(element is
+# gone)". Either one, taken for the element, made "is the window there?"
+# answer yes: a wait for the update window, begun in the instant before a
+# copy that had just been started had a process, was over at once
+# (check-update.ps1, seen at 0.3.1 and again at 0.5.4).
 function Find-Ui {
     param([string]$Id, [string]$Name)
     try {
-        if ($Id) { return (& $script:UiScript find -Id $Id 6>&1 | ForEach-Object { "$_" } | Select-Object -First 1) }
-        return (& $script:UiScript find -Name $Name 6>&1 | ForEach-Object { "$_" } | Select-Object -First 1)
+        $line = if ($Id) { & $script:UiScript find -Id $Id 6>&1 | ForEach-Object { "$_" } | Select-Object -First 1 }
+        else { & $script:UiScript find -Name $Name 6>&1 | ForEach-Object { "$_" } | Select-Object -First 1 }
+        if ($line -and "$line" -match " id='") { return $line }
+        return $null
     }
     catch { return $null }
 }

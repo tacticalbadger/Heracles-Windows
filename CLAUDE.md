@@ -775,7 +775,7 @@ tools\e2e\make-fixture.ps1 -Legacy    # a library folder holding only the Electr
 tools\e2e\check-legacy.ps1            # the scripted check of the first start on an Electron library: 20 checks
 tools\e2e\check-disc.ps1              # a packaged disc image, opened as a drive, and the app started from it: 23 checks (-Arch x64 for the other one)
 tools\e2e\check-installer.ps1         # a packaged installer run for real: installed, started, its folder replaced as an update does, removed again (-Arch x64; -Keep keeps its logs). REFUSES when Heracles is installed for this account
-tools\e2e\check-update.ps1            # a whole update rehearsed from a package, with nothing real in it, and the two that must be refused: 31 checks, about six minutes (-Arch x64; -Look for pictures; -Theme light)
+tools\e2e\check-update.ps1            # a whole update rehearsed from a package, with nothing real in it, and the two that must be refused: 31 checks, about a minute on this PC now, six when it was first written (-Arch x64; -Look for pictures; -Theme light)
 tools\e2e\check-published-update.ps1  # AFTER a release: an old-looking copy with the real key takes the published update from GitHub: 11 checks (-Arch x64)
 tools\e2e\check-input.ps1             # REAL mouse and keyboard, for two minutes: typing, keys, clicks, right-clicks (the menu on text, an emoji from the panel), drags (cards, tabs, panes, the sidebar's rows). 41 checks. Hands off while it runs
 tools\e2e\check-github.ps1            # a packaged build's GitHub board, with nobody signing in: a test run says why it does not connect, a trial run is given a code by GitHub itself. 17 checks, needs the network (-Arch x64)
@@ -1601,6 +1601,22 @@ rules, the Mica backdrop problem, and everything about the RDP control.
   update carrying one. A second folder in the app's folder will go the
   same way; a file whose name the installer or the updater must know
   (`Heracles.exe`, the `.json` settings) stays at the top.
+- **The checks' "is it there?" said yes to a message** (found
+  2026-12-11; `Find-Ui` in `tools\e2e\ui-check.ps1`). `ui.ps1` says that
+  the app is not running in a line of its own, with no error, and
+  `Find-Ui` handed any line back as the element. So a wait for a window,
+  begun in the instant before a copy that had just been started had a
+  process, was over at once, with "yes". `check-update.ps1` stopped on
+  it at "altered archive: the update is found and offered", having
+  waited no time at all for a look the copy makes three seconds after
+  its window. **This is what happened at 0.3.1 too**, where these notes
+  put it down to the network (see "0.3.1: the installer"): the copy "had
+  started and said which feed it would read, and never asked the local
+  server for it within the 40 seconds the check waits". It was never
+  given the 40 seconds. `Find-Ui` now takes only a line that describes
+  an element. (The rehearsal took about a minute for each processor that
+  day, where these notes say six. Nothing in it had changed; why it was
+  slower before was not looked into.)
 - **The fixture's window opens partly above the top of the screen on
   this PC** (its top at -124 pixels). A picture taken of the screen
   where the window is (`capture.ps1 -Screen`, which `look-emoji.ps1`
@@ -2478,7 +2494,13 @@ is on GitHub.
 
 **0.5.4 (2026-12-11): every emoji, the Mac's 0.5.4, and from now on the
 Mac's version number.** On the owner's word (quoted under Decisions, with
-what he answered when asked which number). What changed:
+what he answered when asked which number). **The latest release is
+0.5.4**:
+https://github.com/tacticalbadger/Heracles-Windows/releases/tag/v0.5.4,
+the tag `v0.5.4` at commit `2492ed4`, build 59, with an installer, a disc
+image and an update archive for each processor, `update-feed.json` and
+`SHA256SUMS`. All of `main` is pushed, this commit included. How the
+release went is at the very end of these notes ("0.5.4"). What changed:
 
 - **The core is the Mac's at `a5fb61d`**: `core/src/emoji/` (Unicode's
   list, its licence notice, and finding an emoji in the list),
@@ -2527,8 +2549,6 @@ How it was checked before this commit, all on the ARM64 dev PC:
   hand cut off once its list had been open.
 - Not done: see "Not verified" (nobody has used the panel; no Windows
   but this one; the installers were not run).
-
-How the release went is at the very end of these notes ("0.5.4").
 
 **0.3.3 (2026-12-02, later the same day as 0.3.2): panes arranged by
 dragging, the Mac's 0.5.3.** On the owner's word (quoted under
@@ -3603,4 +3623,85 @@ built from, is under "Current state". This is how the release went.
     update key's one copy; Inno Setup's licence question; and
     `check-installer.ps1`, which needs an installer twin or another
     account. Two releases have now gone out with their installers
+    compiled and not run.
+
+### 0.5.4: every emoji, and the Mac's version number (2026-12-11)
+
+What the release holds, and how it was checked before the commit it was
+built from, is under "Current state". This is how the release went.
+
+- **Asked first.** The owner's word named a version that was nobody's
+  (0.3.5: the Mac's release was 0.5.4, and Windows was at 0.3.3). He was
+  asked, once the work was done and before anything was numbered, which
+  was meant and whether to publish: the Mac's number, and yes.
+- **Two commits, and the second was not planned.** `fd1ff15`, the 58th,
+  is the work. Packaged from it, the x64 package stopped at the package
+  step's own reading-back of the update archive: the app's folder has a
+  folder in it for the first time, and Windows PowerShell's zip names a
+  file in a folder with a backslash ("Found on Windows" has it). Nothing
+  had been pushed. `2492ed4`, the 59th, mends the script that makes the
+  archive, and both packages are **build 59**, from it. Both commits
+  were pushed together, after the packages had passed, and before
+  anything was published.
+- **Checked on both packages, before anything was sent** (x64 under
+  emulation): `check-disc` 23 each; `check-shell -Exe` 35 each;
+  `check-editor -Exe` 20 each; `check-github` 17 each, so each package
+  asked the real GitHub for a sign-in code and was given one;
+  `check-update`, the whole rehearsal, 31 each, which is the first time
+  an update with a folder in it has been unpacked, swapped in and
+  compared file for file; and **`check-input -Exe` 41 each, with the
+  real mouse and keyboard**. The first run of the rehearsal stopped on
+  the harness's own false "yes" (`Find-Ui`: see "Found on Windows"),
+  which was mended and every check run again. **That mend is in this
+  commit, the one after the tag**: at `v0.5.4`, `tools\e2e\ui-check.ps1`
+  still has the fault. Not run on the packages: `check-installer` (it
+  refuses on this PC, as before), `check-boards`, `check-transfer` and
+  `check-legacy` (run on the dev build of the same code, 39, 10 and 20),
+  and `look-emoji` (the pictures are of the dev build).
+- **Published** with `tools\publish.ps1` after a dry run that would
+  refuse nothing: a draft, eight files, published under `v0.5.4`, the
+  feed read back from `releases/latest/download/update-feed.json`. Eight
+  and a half minutes. No upload broke off.
+- **Read back from GitHub with no credential**: `releases/latest` is
+  `v0.5.4`, "Heracles 0.5.4", not a draft, not a pre-release; the tag is
+  on `2492ed4`; the SHA-256 and the length GitHub gives for each of the
+  eight files are the local file's; the notes arrived as written, their
+  ellipses and the mark in "Format ▸ Emoji…" included.
+- **Then copies took the published update**
+  (`check-published-update.ps1`, 11 checks each time, on both
+  processors): `-From 0.3.3`, `-From 0.3.2` and `-From 0.3.0`. Each
+  released package, unchanged, on a test library, was offered 0.5.4,
+  fetched it from GitHub, installed it and came back as it, file for
+  file, `Licenses\Unicode.txt` among the files. So the oldest copy that
+  can update itself goes straight to 0.5.4, and no copy that is out
+  minds the version number having jumped: the build number is what they
+  compare.
+- The packages on this machine are the released ones of 0.5.4 (build
+  59), 0.3.3, 0.3.2, 0.3.1 and 0.3.0, under `build\release`.
+- **Left behind on this PC, outside git**: `build\spikes\emoji-probe`
+  (the program that asked the library what it draws), and
+  `build\spikes\tools` and `build\spikes\emojiwpf-src` (the decompiler,
+  and the library's source as it read it). They go with the next clean
+  build. The decompiler was put in that folder and not installed for the
+  account (`dotnet tool install ilspycmd --tool-path …`); its package is
+  in the NuGet cache.
+- **For the owner, from this release**:
+  - **The copy installed on this PC will be offered 0.5.4** by its daily
+    look, or from Help ▸ Check for Updates. It will say "0.5.4" where it
+    said "0.3.3": that is the next version, not a different app.
+  - **Use the panel once by hand**: click a note's icon, type a word,
+    press Enter; then right-click in a paragraph and choose Insert
+    Emoji…. A script's mouse and keyboard have done both; a person's
+    have not. The emoji you put in the text will be an outline until you
+    click in another paragraph: that is the fault under "Known faults",
+    and the next thing worth doing here.
+  - **One thing is yours to decide when it comes up**: what a release
+    that only Windows needs is called, now that versions are the Mac's
+    (Decisions has the question).
+  - The clock on this PC stepped again that day (a file was seen "saved"
+    six minutes after the time it then was). Nothing failed for it.
+  - Still open from before: connecting the GitHub board by hand; the
+    update key's one copy; Inno Setup's licence question; and
+    `check-installer.ps1`, which needs an installer twin or another
+    account. Three releases have now gone out with their installers
     compiled and not run.

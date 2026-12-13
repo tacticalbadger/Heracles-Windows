@@ -2,6 +2,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using Heracles.Model;
 using Heracles.Sidebar;
+using Heracles.Whiteboard;
 using Heracles.Workspaces;
 
 namespace Heracles;
@@ -120,6 +121,7 @@ public partial class MainWindow : Window
         file.Items.Add(Command("New _Page", () => workspace.CreateNote(NoteKind.Page), Key.N, ModifierKeys.Control, "Ctrl+N"));
         file.Items.Add(Command("New _Section", () => workspace.CreateNote(NoteKind.Section), Key.N, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+N"));
         file.Items.Add(Command("New _To-Do List", () => workspace.CreateNote(NoteKind.TodoList), Key.T, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+T"));
+        file.Items.Add(Command("New _Whiteboard", () => workspace.CreateNote(NoteKind.Whiteboard)).Id("NewWhiteboard"));
         file.Items.Add(Command("New Note_book", () => workspace.CreateNote(NoteKind.Notebook)));
         file.Items.Add(new Separator());
         // The library's one GitHub board: opened, and made the first time.
@@ -130,8 +132,23 @@ public partial class MainWindow : Window
         file.Items.Add(Command("_Import…", ChooseFilesToImport, Key.I, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+I"));
         var export = Command("_Export as Markdown…", ChooseExportDestination, Key.E, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+E");
         file.Items.Add(export);
-        // There is something to export only while a note is open.
-        file.SubmenuOpened += (_, _) => export.IsEnabled = workspace.ActiveNote is not null;
+        // A PDF goes out as the file it is.
+        var exportPdf = Command("Export P_DF…", ChoosePdfExportDestination).Id("ExportPdf");
+        file.Items.Add(exportPdf);
+        // A board as it looks, with everything on it.
+        var exportBoardPdf = Command("Export Whiteboard as PD_F…", () => ChooseWhiteboardExportDestination(BoardExport.Pdf)).Id("ExportWhiteboardPdf");
+        var exportBoardPng = Command("Export Whiteboard as P_NG…", () => ChooseWhiteboardExportDestination(BoardExport.Png)).Id("ExportWhiteboardPng");
+        file.Items.Add(exportBoardPdf);
+        file.Items.Add(exportBoardPng);
+        // There is something to export only while a note is open, and a
+        // PDF that forbids copying is not written out as its text.
+        file.SubmenuOpened += (_, _) =>
+        {
+            export.IsEnabled = workspace.CanExportMarkdown;
+            exportPdf.IsEnabled = workspace.ActiveNote?.Kind == NoteKind.Pdf;
+            exportBoardPdf.IsEnabled = workspace.CanPerform(BoardCommand.ExportPdf);
+            exportBoardPng.IsEnabled = workspace.CanPerform(BoardCommand.ExportPng);
+        };
         file.Items.Add(new Separator());
         file.Items.Add(Command("_Close Tab", workspace.CloseActiveTab, Key.W, ModifierKeys.Control, "Ctrl+W"));
         file.Items.Add(new Separator());
@@ -139,12 +156,26 @@ public partial class MainWindow : Window
 
         var note = new MenuItem { Header = "_Note" };
         favoriteItem = Command("Add to _Favorites", workspace.ToggleFavoriteActive, Key.F, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+F");
-        var duplicate = Command("_Duplicate", workspace.DuplicateActive, Key.D, ModifierKeys.Control, "Ctrl+D");
+        // Ctrl+D, except with a whiteboard in the pane that has the
+        // keyboard: there it duplicates what is selected on the board, and
+        // this copies the whole note by the menu only.
+        var duplicate = Command(
+            "_Duplicate",
+            () =>
+            {
+                if (workspace.FocusedBoard is null) workspace.DuplicateActive();
+                else workspace.Perform(BoardCommand.Duplicate);
+            },
+            Key.D, ModifierKeys.Control, "Ctrl+D");
         var copyLink = Command("Copy _Link", CopyLink, Key.C, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+C");
         var trash = Command("Move to _Trash", workspace.TrashActive);
         note.Items.Add(favoriteItem);
         note.Items.Add(duplicate);
         note.Items.Add(copyLink);
+        note.Items.Add(new Separator());
+        // An ordinary page of a PDF's text, right after it, to edit.
+        var makePage = Command("_Make a Page of Its Text", () => workspace.MakePageOfActivePdf()).Id("MakePageOfPdf");
+        note.Items.Add(makePage);
         note.Items.Add(new Separator());
         note.Items.Add(trash);
         noteItems = [favoriteItem, duplicate, copyLink, trash];
@@ -153,7 +184,9 @@ public partial class MainWindow : Window
         {
             var active = workspace.ActiveNote;
             foreach (var item in noteItems) item.IsEnabled = active is not null;
+            duplicate.InputGestureText = workspace.FocusedBoard is null ? "Ctrl+D" : "";
             favoriteItem.Header = active?.Favorited == true ? "Remove from _Favorites" : "Add to _Favorites";
+            makePage.IsEnabled = workspace.CanMakePageOfActivePdf;
         };
 
         // Edit and Format act on the editor of the pane that has the focus.
@@ -162,8 +195,24 @@ public partial class MainWindow : Window
         Heracles.Editor.BlockEditorController? Editor() => panes?.EditorFor(workspace.Tree.FocusedLeafId);
 
         var edit = new MenuItem { Header = "_Edit" };
-        var undo = Ui.Item("_Undo", () => Editor()?.Undo(), "Ctrl+Z");
-        var redo = Ui.Item("_Redo", () => Editor()?.Redo(), "Ctrl+Y");
+        // On a whiteboard they are the board's, unless a card is being
+        // typed in: then they are that card's first, and it hands on.
+        var undo = Ui.Item(
+            "_Undo",
+            () =>
+            {
+                if (Editor() is { } editor) editor.Undo();
+                else workspace.Perform(BoardCommand.Undo);
+            },
+            "Ctrl+Z");
+        var redo = Ui.Item(
+            "_Redo",
+            () =>
+            {
+                if (Editor() is { } editor) editor.Redo();
+                else workspace.Perform(BoardCommand.Redo);
+            },
+            "Ctrl+Y");
         var pastePlain = Ui.Item("Paste as Plain Te_xt", () => Editor()?.PasteFromClipboard(plainOnly: true), "Ctrl+Shift+V");
         edit.Items.Add(undo);
         edit.Items.Add(redo);
@@ -175,11 +224,16 @@ public partial class MainWindow : Window
         edit.Items.Add(pastePlain);
         edit.Items.Add(new Separator());
         edit.Items.Add(new MenuItem { Header = "Select _All", Command = ApplicationCommands.SelectAll, InputGestureText = "Ctrl+A" });
+        edit.Items.Add(new Separator());
+        // The keyboard goes to the Find field of the PDF in the pane that has it.
+        var findInPdf = Command("_Find in PDF…", workspace.FindInPdf, Key.F, ModifierKeys.Control, "Ctrl+F").Id("FindInPdf");
+        edit.Items.Add(findInPdf);
         edit.SubmenuOpened += (_, _) =>
         {
+            findInPdf.IsEnabled = workspace.ActiveNote?.Kind == NoteKind.Pdf;
             var editor = Editor();
-            undo.IsEnabled = editor is { CanUndo: true, IsEditable: true };
-            redo.IsEnabled = editor is { CanRedo: true, IsEditable: true };
+            undo.IsEnabled = editor is null ? workspace.CanPerform(BoardCommand.Undo) : editor is { CanUndoAnywhere: true, IsEditable: true };
+            redo.IsEnabled = editor is null ? workspace.CanPerform(BoardCommand.Redo) : editor is { CanRedoAnywhere: true, IsEditable: true };
             pastePlain.IsEnabled = editor is { IsEditable: true };
         };
 
@@ -211,13 +265,119 @@ public partial class MainWindow : Window
         format.Items.Add(Kind("To_ggle", Heracles.Editor.BlockTarget.Toggle));
         format.Items.Add(Kind("Code Bloc_k", Heracles.Editor.BlockTarget.Code));
         format.Items.Add(Kind("_Divider", Heracles.Editor.BlockTarget.Divider));
-        format.SubmenuOpened += (_, _) =>
+        format.Items.Add(new Separator());
+        // The table menu: the editor's own list, which a right-click in a
+        // cell shows too.
+        var tableItems = new List<(MenuItem Item, Heracles.Editor.TableCommand Command)>();
+        MenuItem TableEntries(string header, IEnumerable<Heracles.Editor.TableMenuEntry> entries)
         {
-            var canFormat = Editor() is { IsEditable: true };
+            var menu = new MenuItem { Header = header };
+            foreach (var entry in entries)
+            {
+                if (entry.IsLine)
+                {
+                    menu.Items.Add(new Separator());
+                }
+                else if (entry.Command is { } command)
+                {
+                    var item = Ui.Item(entry.Title, () => Editor()?.Apply(new Heracles.Editor.EditorFormat.OfTable(command)));
+                    tableItems.Add((item, command));
+                    menu.Items.Add(item);
+                }
+                else
+                {
+                    menu.Items.Add(TableEntries(entry.Title, entry.Inside ?? []));
+                }
+            }
+            return menu;
+        }
+        var table = TableEntries("Ta_ble", Heracles.Editor.BlockEditorController.TableMenu);
+        format.Items.Add(table);
+        format.SubmenuOpened += (_, e) =>
+        {
+            // The Table menu opening inside this one says so here too.
+            if (!ReferenceEquals(e.OriginalSource, format)) return;
+            var editor = Editor();
+            var canFormat = editor is { IsEditable: true };
             foreach (var item in format.Items.OfType<MenuItem>()) item.IsEnabled = canFormat;
+            // Each table item says whether there is anything for it to do
+            // where the caret is, and the switches are ticked when on.
+            foreach (var (item, command) in tableItems)
+            {
+                item.IsEnabled = editor?.CanPerform(command) == true;
+                var on = editor?.IsOn(command) == true;
+                // Under the Fluent theme a menu item shows its tick only when it can be ticked.
+                item.IsCheckable = on;
+                item.IsChecked = on;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(item, on ? "ticked" : "");
+            }
+        };
+
+        // The Whiteboard menu. Its items act on the board in the pane with
+        // the keyboard, and are greyed out when that pane shows none. A
+        // tool's key is the board's own, answered while it has the keyboard.
+        var whiteboard = new MenuItem { Header = "White_board" }.Id("WhiteboardMenu");
+        var boardItems = new List<(MenuItem Item, BoardCommand Command)>();
+        MenuItem OfBoard(string header, BoardCommand command, string? gesture = null, string? id = null)
+        {
+            var item = Ui.Item(header, () => workspace.Perform(command), gesture);
+            if (id is not null) item.Id(id);
+            boardItems.Add((item, command));
+            return item;
+        }
+        foreach (var tool in BoardTool.All) whiteboard.Items.Add(OfBoard(tool.Title, BoardCommand.Tool(tool), tool.Key, "BoardMenuTool:" + tool.Name));
+        whiteboard.Items.Add(new Separator());
+        whiteboard.Items.Add(OfBoard("_Duplicate", BoardCommand.Duplicate, "Ctrl+D"));
+        InputBindings.Add(new KeyBinding(new RelayCommand(() => workspace.Perform(BoardCommand.Group)), Key.G, ModifierKeys.Control));
+        InputBindings.Add(new KeyBinding(new RelayCommand(() => workspace.Perform(BoardCommand.Ungroup)), Key.G, ModifierKeys.Control | ModifierKeys.Shift));
+        whiteboard.Items.Add(OfBoard("_Group", BoardCommand.Group, "Ctrl+G"));
+        whiteboard.Items.Add(OfBoard("_Ungroup", BoardCommand.Ungroup, "Ctrl+Shift+G"));
+        whiteboard.Items.Add(new Separator());
+        whiteboard.Items.Add(OfBoard("Bring to _Front", BoardCommand.BringToFront, "]"));
+        whiteboard.Items.Add(OfBoard("Send to _Back", BoardCommand.SendToBack, "["));
+        whiteboard.Items.Add(new Separator());
+        var boardColour = new MenuItem { Header = "_Colour" };
+        foreach (var each in BoardPalette.All) boardColour.Items.Add(OfBoard(BoardPalette.Title(each), BoardCommand.Color(each)));
+        boardColour.Items.Add(new Separator());
+        boardColour.Items.Add(OfBoard("None", BoardCommand.Color(null)));
+        whiteboard.Items.Add(boardColour);
+        var boardHeads = new MenuItem { Header = "_Arrowheads" };
+        boardHeads.Items.Add(OfBoard("At the End", BoardCommand.Heads(BoardHeads.End)));
+        boardHeads.Items.Add(OfBoard("At Both Ends", BoardCommand.Heads(BoardHeads.Both)));
+        boardHeads.Items.Add(OfBoard("None", BoardCommand.Heads(BoardHeads.None)));
+        whiteboard.Items.Add(boardHeads);
+        whiteboard.SubmenuOpened += (_, e) =>
+        {
+            if (!ReferenceEquals(e.OriginalSource, whiteboard)) return;
+            var board = workspace.FocusedBoard;
+            foreach (var (item, command) in boardItems)
+            {
+                item.IsEnabled = board?.CanPerform(command) == true;
+                // The tool in hand is ticked.
+                var on = command.Kind == BoardCommand.Kinds.Tool && board?.Tool == command.InHand;
+                item.IsCheckable = on;
+                item.IsChecked = on;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(item, on ? "ticked" : "");
+            }
+            boardColour.IsEnabled = board?.CanPerform(BoardCommand.Color(BoardColor.Gray)) == true;
+            boardHeads.IsEnabled = board?.CanPerform(BoardCommand.Heads(BoardHeads.End)) == true;
         };
 
         var view = new MenuItem { Header = "_View" };
+        // A whiteboard's zoom.
+        var zooms = new List<MenuItem>
+        {
+            Command("Zoom _In", () => workspace.Perform(BoardCommand.ZoomIn), Key.OemPlus, ModifierKeys.Control, "Ctrl+="),
+            Command("Zoom _Out", () => workspace.Perform(BoardCommand.ZoomOut), Key.OemMinus, ModifierKeys.Control, "Ctrl+-"),
+            Command("_Actual Size", () => workspace.Perform(BoardCommand.ActualSize), Key.D0, ModifierKeys.Control, "Ctrl+0"),
+            Command("Zoom to _Fit", () => workspace.Perform(BoardCommand.ZoomToFit), Key.D9, ModifierKeys.Control, "Ctrl+9"),
+        };
+        foreach (var item in zooms) view.Items.Add(item);
+        view.Items.Add(new Separator());
+        view.SubmenuOpened += (_, _) =>
+        {
+            foreach (var item in zooms) item.IsEnabled = workspace.FocusedBoard is not null;
+        };
         // Oem5 is the backslash key on the keyboards that have one there.
         view.Items.Add(Command("Split _Right", () => workspace.SplitFocused(SplitTarget.Right), Key.Oem5, ModifierKeys.Control, "Ctrl+\\"));
         view.Items.Add(Command("Split _Down", () => workspace.SplitFocused(SplitTarget.Down), Key.Oem5, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+\\"));
@@ -249,12 +409,12 @@ public partial class MainWindow : Window
         FollowUpdates();
         help.SubmenuOpened += (_, _) => FollowUpdates();
 
-        foreach (var menu in new[] { file, edit, note, format, view, window, help }) MenuBar.Items.Add(menu);
+        foreach (var menu in new[] { file, edit, note, format, whiteboard, view, window, help }) MenuBar.Items.Add(menu);
     }
 
     // Import and export: the core reads and writes; the window asks which files.
 
-    /// <summary>Ask for Markdown and HTML files, and bring them in as pages.</summary>
+    /// <summary>Ask for files of the kinds the core reads, and bring them in: as pages, and a PDF as itself.</summary>
     internal void ChooseFilesToImport()
     {
         if (Workspace is not { } workspace) return;
@@ -284,6 +444,41 @@ public partial class MainWindow : Window
             OverwritePrompt = true,
         };
         if (dialog.ShowDialog(this) == true) workspace.ExportActiveNote(dialog.FileName);
+    }
+
+    /// <summary>Ask where to copy the open PDF to, and copy it there: the file it was, byte for byte.</summary>
+    internal void ChoosePdfExportDestination()
+    {
+        if (Workspace is not { ActiveNote: { Kind: NoteKind.Pdf } note } workspace) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Export PDF",
+            Filter = "PDF|*.pdf",
+            // Named for the note: the file's old name is not kept.
+            FileName = Path.ChangeExtension(Transfer.ExportFileName(note.DisplayTitle()), ".pdf"),
+            DefaultExt = ".pdf",
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog(this) == true) workspace.ExportActivePdf(dialog.FileName);
+    }
+
+    /// <summary>Ask where to write the open whiteboard, as a PDF or as a picture, and write it there.</summary>
+    internal void ChooseWhiteboardExportDestination(BoardExport kind)
+    {
+        if (Workspace is not { ActiveNote: { } note } workspace) return;
+        if (!workspace.CanPerform(kind == BoardExport.Pdf ? BoardCommand.ExportPdf : BoardCommand.ExportPng)) return;
+        var extension = "." + kind.FileExtension();
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = kind.Title(),
+            Filter = kind.Filter(),
+            FileName = Path.ChangeExtension(Transfer.ExportFileName(note.DisplayTitle()), extension),
+            DefaultExt = extension,
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog(this) == true) workspace.ExportActiveWhiteboard(kind, dialog.FileName);
     }
 
     private void CopyLink()

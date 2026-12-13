@@ -343,8 +343,10 @@ public partial class App : Application
             return;
         }
         // Whatever way the app is ending, an editor may still hold typing.
+        // What the library is owed, in this order: see AppModel.PrepareToQuit.
         Model?.SaveEverything();
         WaitForGitHub();
+        Model?.PrepareToQuit();
         Model?.Dispose();
         Store?.Dispose();
         instance?.Dispose();

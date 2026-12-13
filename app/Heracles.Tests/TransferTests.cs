@@ -7,15 +7,36 @@ namespace Heracles.Tests;
 public sealed class TransferTests
 {
     [Fact]
-    public void TheImportDialogOffersEveryKindOfFileTheMacTakes()
+    public void TheImportDialogOffersEveryKindOfFileTheCoreReads()
     {
-        Assert.Equal(["md", "markdown", "mdown", "mkd", "mkdn", "txt", "html", "htm"], Transfer.ImportExtensions);
+        // The list is the core's, so that each app's dialog offers what
+        // the core reads: Markdown and HTML, Word, Excel and CSV, and PDFs.
+        Assert.Equal(CoreApi.ImportExtensions(), Transfer.ImportExtensions);
+        foreach (var kind in (string[])["md", "markdown", "txt", "html", "htm", "docx", "xlsx", "xlsm", "csv", "tsv", "pdf"])
+        {
+            Assert.Contains(kind, Transfer.ImportExtensions);
+        }
 
         // A dialog's filter is pairs: what it is called, then what it matches.
         var parts = Transfer.ImportFilter.Split('|');
         Assert.Equal(0, parts.Length % 2);
-        Assert.Equal("*.md;*.markdown;*.mdown;*.mkd;*.mkdn;*.txt;*.html;*.htm", parts[1]);
+        Assert.Equal(string.Join(";", Transfer.ImportExtensions.Select(kind => "*." + kind)), parts[1]);
+        Assert.StartsWith("*.md;", parts[1]);
         Assert.Equal("*.*", parts[^1]);
+    }
+
+    [Theory]
+    [InlineData("notes.md", true)]
+    [InlineData("Budget.XLSX", true)]
+    [InlineData("letter.docx", true)]
+    [InlineData("list.csv", true)]
+    [InlineData("paper.pdf", true)]
+    [InlineData("old.doc", false)]
+    [InlineData("picture.png", false)]
+    [InlineData("no extension", false)]
+    public void AFileIsImportableByItsName(string name, bool importable)
+    {
+        Assert.Equal(importable, Transfer.IsImportable(name));
     }
 
     [Fact]
@@ -119,6 +140,75 @@ public sealed class FileTransferTests : IDisposable
         var path = Path.Combine(folder, name);
         File.WriteAllText(path, text);
         return path;
+    }
+
+    [Fact]
+    public void ACsvFileIsImportedAsAPageWithATable()
+    {
+        var imported = workspace.ImportFiles([Written("Kit list.csv", "Item,Qty\nLantern,2\n")]);
+
+        Assert.Equal(["Kit list"], imported.Select(note => note.Title));
+        Assert.Equal(imported[0].Id, workspace.Tree.ActiveNoteId);
+        var document = Heracles.Editor.EditorDocument.FromJson(model.Document(imported[0].Id)!.Content, Heracles.Editor.BlockIds.Sequential());
+        Assert.NotNull(document);
+        var table = document.Blocks[0];
+        Assert.Equal(Heracles.Editor.BlockKind.Table, table.Kind);
+        Assert.True(table.Table?.HeaderRow);
+        Assert.Equal(
+            [["Item", "Qty"], ["Lantern", "2"]],
+            table.Children.Select(row => row.Children.Select(cell => cell.Text.String).ToArray()).ToArray());
+        Assert.Null(model.LastError);
+    }
+
+    [Fact]
+    public void AFileThatIsNotWhatItsNameSaysIsNamedWithItsReason()
+    {
+        Assert.Empty(workspace.ImportFiles([Written("Report.docx", "not a zip")]));
+        Assert.Equal("Could not import Report.docx (not a Word document, or protected with a password)", model.LastError);
+    }
+
+    [Fact]
+    public void FilesImportedBeforeANoteLandThereInOrder()
+    {
+        var notebook = model.Library.Notebooks[0].Note;
+        var section = model.CreateNote(NoteKind.Section, notebook.Id, "Travel")!;
+        foreach (var title in (string[])["Alpha", "Beta", "Gamma"]) Assert.NotNull(model.CreateNote(NoteKind.Page, section.Id, title));
+        var beta = model.Store.ListNotes().Single(note => note.Title == "Beta");
+
+        var imported = workspace.ImportFiles([Written("One.md", "# One\n"), Written("Two.csv", "a,b\n")], section.Id, beta.Id);
+
+        Assert.Equal(["One", "Two"], imported.Select(note => note.Title));
+        Assert.Equal(
+            ["Alpha", "One", "Two", "Beta", "Gamma"],
+            model.Store.ListNotes().Where(note => note.ParentId == section.Id).OrderBy(note => note.Position).Select(note => note.Title));
+        Assert.Equal(imported[1].Id, workspace.Tree.ActiveNoteId);
+    }
+
+    [Fact]
+    public void FilesImportedIntoANoteWithNoPlaceGivenGoToItsEnd()
+    {
+        var notebook = model.Library.Notebooks[0].Note;
+        var section = model.CreateNote(NoteKind.Section, notebook.Id, "Travel")!;
+        Assert.NotNull(model.CreateNote(NoteKind.Page, section.Id, "Alpha"));
+
+        workspace.ImportFiles([Written("One.md", "# One\n")], section.Id);
+
+        Assert.Equal(
+            ["Alpha", "One"],
+            model.Store.ListNotes().Where(note => note.ParentId == section.Id).OrderBy(note => note.Position).Select(note => note.Title));
+    }
+
+    [Fact]
+    public void ANewWhiteboardOpensAndANoteMadeNextGoesBesideIt()
+    {
+        var board = workspace.CreateNote(NoteKind.Whiteboard);
+        Assert.NotNull(board);
+        Assert.Equal(NoteKind.Whiteboard, board.Kind);
+        Assert.Equal("New whiteboard", board.Title);
+        Assert.Equal(board.Id, workspace.Tree.ActiveNoteId);
+        // A whiteboard holds no notes.
+        var beside = workspace.CreateNote(NoteKind.Page);
+        Assert.Equal(board.ParentId, beside?.ParentId);
     }
 
     [Fact]

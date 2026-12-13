@@ -48,6 +48,7 @@ internal sealed class BlockTextPeer(TextHoldingView view) : FrameworkElementAuto
             BlockKind.Heading => $"heading {block.Level}",
             BlockKind.Todo => block.IsChecked ? "todo done" : "todo",
             BlockKind.Code => $"code {block.Language}",
+            BlockKind.TableCell => block.IsHeader ? "header cell" : "cell",
             _ => block.Kind.ToString().ToLowerInvariant(),
         };
     }

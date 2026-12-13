@@ -7,7 +7,7 @@ namespace Heracles.Workspaces;
 /// perform. The notes themselves live in the shared <see cref="AppModel"/>.
 /// File dialogs and the clipboard are the window's business, not this class's.
 /// </summary>
-internal sealed class Workspace
+internal sealed partial class Workspace
 {
     private PaneTree tree = new();
     private bool isSwitcherShown;
@@ -90,6 +90,7 @@ internal sealed class Workspace
         var gone = Tree.Leaves.SelectMany(leaf => leaf.Tabs).Where(id => Model.Library.Note(id) is null).ToHashSet();
         if (gone.Count > 0) Tree = Tree.Remove(gone);
         foreach (var noteId in reveals.Keys.Where(id => Model.Library.Note(id) is null).ToList()) reveals.Remove(noteId);
+        foreach (var noteId in PdfPlaces.Keys.Where(id => Model.Library.Note(id) is null).ToList()) PdfPlaces.Remove(noteId);
     }
 
     public void Follow(AppLink link)
@@ -189,8 +190,9 @@ internal sealed class Workspace
         get
         {
             if (ActiveNote is not { Trashed: false } active) return null;
-            // A to-do list and the GitHub board show a board, not what is under them.
-            return active.Kind is NoteKind.TodoList or NoteKind.GithubBoard ? active.ParentId : active.Id;
+            // A to-do list and the GitHub board show a board, a PDF its
+            // pages and a whiteboard its canvas: not what is under them.
+            return Heracles.Sidebar.SidebarDrop.HoldsNotes(active.Kind) ? active.Id : active.ParentId;
         }
     }
 
@@ -209,23 +211,46 @@ internal sealed class Workspace
 
     // Import and export
 
-    /// <summary>Import Markdown and HTML files as pages, and show the last one.</summary>
-    public IReadOnlyList<Note> ImportFiles(IEnumerable<string> paths)
+    /// <summary>
+    /// Import files as pages, and show the last one. They go inside
+    /// <paramref name="parentId"/>, before <paramref name="beforeId"/>
+    /// when one is given and otherwise at the end. With no parent given
+    /// they go where a new note would.
+    ///
+    /// A PDF is not in what this returns. It comes in off to the side, and
+    /// lands after the other files: see <c>Workspace.Pdf.cs</c>.
+    /// </summary>
+    public IReadOnlyList<Note> ImportFiles(IEnumerable<string> paths, string? parentId = null, string? beforeId = null)
     {
-        var parent = ParentForNewNotes;
+        var parent = parentId ?? ParentForNewNotes;
         var imported = new List<Note>();
         var refused = new List<string>();
-        var any = false;
-        foreach (var path in paths)
+        var files = paths.ToList();
+        var pdfs = files.Where(Transfer.IsPdf).ToList();
+        foreach (var path in files.Where(file => !Transfer.IsPdf(file)))
         {
-            any = true;
             // One that cannot be read does not stop the others.
-            try { imported.Add(Model.Store.ImportFile(path, parent)); }
+            try
+            {
+                var note = Model.Store.ImportFile(path, parent);
+                imported.Add(note);
+                // Each goes before the same neighbour, so they stay in order.
+                if (beforeId is not null) Model.Store.MoveNote(note.Id, note.ParentId, beforeId);
+            }
             catch (UniffiException error) { refused.Add($"{Path.GetFileName(path)} ({error.Message})"); }
         }
         if (imported.Count > 0) Tree = Tree.Open(imported[^1].Id);
         // Said once, at the end, naming each file that did not come in.
-        if (any) Model.LastError = refused.Count == 0 ? null : "Could not import " + string.Join("; ", refused);
+        // With PDFs still to come, the end is theirs.
+        if (pdfs.Count == 0)
+        {
+            if (files.Count > 0) Model.LastError = refused.Count == 0 ? null : "Could not import " + string.Join("; ", refused);
+        }
+        else
+        {
+            if (refused.Count == 0) Model.LastError = null;
+            StartImporting(pdfs, parent, beforeId, refused);
+        }
         return imported;
     }
 

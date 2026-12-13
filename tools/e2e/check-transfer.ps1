@@ -94,6 +94,7 @@ New-Item -ItemType Directory -Force $Files | Out-Null
 $ascii = [System.Text.Encoding]::ASCII
 [System.IO.File]::WriteAllText((Join-Path $Files 'Ferry.md'), "# Ferry times`n`nSix and noon.`n`n![The harbour](harbour.png)`n", $ascii)
 [System.IO.File]::WriteAllText((Join-Path $Files 'Tides.html'), '<h1>Tides</h1><p>High water at six.</p>', $ascii)
+[System.IO.File]::WriteAllText((Join-Path $Files 'Fares.csv'), "Crossing,Fare`r`nMorning,12.50`r`n`"Evening, late`",9.00`r`n", $ascii)
 [System.IO.File]::WriteAllBytes((Join-Path $Files 'harbour.png'), [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='))
 
 Start-App -AppArgs @('--e2e-seed')
@@ -132,6 +133,21 @@ Invoke-UiMenu 'File' "Import$Ellipsis"
 if (-not (Wait-Ui { Find-Ui -Name 'Import' } 8000)) { throw 'the Import dialog did not open' }
 Invoke-Ui -Name 'Cancel'
 Test-Ui 'import: cancelling the dialog brings nothing in' { -not (Find-Ui -Name 'Import') -and @(Get-UiIds -Prefix 'note:' -Within 'Sidebar').Count -eq $before }
+
+# --- 4. A CSV file comes in as a page holding a table, and goes out as one ---
+Invoke-UiMenu 'File' "Import$Ellipsis"
+Complete-FileDialog 'Import' '1148' 'Open' (Join-Path $Files 'Fares.csv')
+$fares = (Get-UiId -Name 'Fares' -Prefix 'note:' -Within 'Sidebar') -replace '^note:', ''
+Test-Ui 'import: a CSV file is a page in the sidebar, and is shown' { $fares -and (Find-Ui -Id "Tab:${pane}:$fares") }
+Test-Ui 'import: its rows are a table, a cell for each value' {
+    $table = @(Get-UiIds -Prefix 'Table:' -Within "NoteText:$pane")[0]
+    $table -and @(Get-UiIds -Prefix 'Block:' -Within $table | Select-Object -Unique).Count -eq 6 -and
+    (Get-UiId -Name '12.50' -Prefix 'Block:' -Within $table) -and (Get-UiId -Name 'Evening, late' -Prefix 'Block:' -Within $table)
+}
+$table = Join-Path $out 'Fares again.md'
+Invoke-UiMenu 'File' "Export as Markdown$Ellipsis"
+Complete-FileDialog 'Export as Markdown' '1001' 'Save' $table
+Test-Ui 'export: a table is written as a Markdown table' { (Test-Path $table) -and ((Get-Content $table -Raw) -match '\|\s*Morning\s*\|\s*12\.50\s*\|') }
 
 Test-Ui 'the log holds no unhandled exception' { -not ((Get-Content $LogFile -ErrorAction SilentlyContinue) -match 'unhandled exception') }
 Test-Ui 'the log shows nothing going wrong' { -not ((Get-Content $LogFile -ErrorAction SilentlyContinue) -match 'error shown') }

@@ -253,6 +253,46 @@ internal sealed partial class AppModel : IDisposable
     public bool SaveDocument(string noteId, string content, string? origin) =>
         Attempt(() => Store.SaveDocument(noteId, content, origin)) is not null;
 
+    // Imports in flight
+
+    private readonly List<string> importing = [];
+
+    /// <summary>
+    /// The names of the PDFs that are being imported, for the sidebar to
+    /// say so: a long one takes a while to read.
+    /// </summary>
+    public IReadOnlyList<string> Importing => importing;
+
+    public void BeginImporting(string name)
+    {
+        importing.Add(name);
+        Changed?.Invoke();
+    }
+
+    public void EndImporting(string name)
+    {
+        if (importing.Remove(name)) Changed?.Invoke();
+    }
+
+    /// <summary>What the foot of the sidebar says while PDFs come in, or null when none is.</summary>
+    public static string? ImportingLabel(IReadOnlyList<string> names) => names.Count switch
+    {
+        0 => null,
+        1 => $"Importing {names[0]}…",
+        _ => $"Importing {names.Count} PDFs…",
+    };
+
+    /// <summary>
+    /// Read the note list again now. For after a write made on another
+    /// thread, whose word of itself arrives a moment later.
+    /// </summary>
+    public void ReloadLibrary()
+    {
+        try { Library = new Library(Store.ListNotes()); }
+        catch (UniffiException) { return; }
+        Changed?.Invoke();
+    }
+
     // What is not saved yet
 
     private readonly List<Action> savers = [];
@@ -279,6 +319,35 @@ internal sealed partial class AppModel : IDisposable
     {
         foreach (var save in savers.ToList()) save();
     }
+
+    /// <summary>
+    /// What the library is owed before the app quits: every editor hands
+    /// over what it is holding, and then all of it is put into the
+    /// database file itself.
+    ///
+    /// SQLite keeps each change in a log beside the database until the
+    /// log has grown long or the database is closed. This app does close
+    /// its library as it ends, which folds the log in, so the Mac's fault
+    /// (a library that sat in its log for weeks, beside a database file
+    /// with nothing in it) was not here. It is asked for all the same,
+    /// before the closing and whatever becomes of it. A failure loses
+    /// nothing: the log stays, and is folded in when the library is next
+    /// opened, which the core now does for a run that ended some other
+    /// way.
+    /// </summary>
+    public void PrepareToQuit()
+    {
+        SaveEverything();
+        try { Store.Checkpoint(); }
+        catch (UniffiException error) { Log.Info("library: the log was not folded in: " + error.Message); }
+    }
+
+    /// <summary>
+    /// The whiteboards that are open, in any pane of any window. One view
+    /// of a board asks the others of the same board to hand over what they
+    /// hold before it is worked in.
+    /// </summary>
+    internal List<Heracles.Whiteboard.WhiteboardCoordinator> Whiteboards { get; } = [];
 
     public IReadOnlyList<SearchHit> Search(string query)
     {

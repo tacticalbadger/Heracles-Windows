@@ -137,6 +137,8 @@ internal abstract class BlockView : HandLaidView
         BlockKind.Column => typeof(ColumnBlockView),
         BlockKind.Divider => typeof(DividerBlockView),
         BlockKind.Image => typeof(ImageBlockView),
+        BlockKind.Table => typeof(TableBlockView),
+        // A row and a cell are never made here: a table's one view shows them.
         _ => typeof(UnknownBlockView),
     };
 
@@ -151,6 +153,7 @@ internal abstract class BlockView : HandLaidView
         BlockKind.Column => new ColumnBlockView(block, editor),
         BlockKind.Divider => new DividerBlockView(block, editor),
         BlockKind.Image => new ImageBlockView(block, editor),
+        BlockKind.Table => new TableBlockView(block, editor),
         _ => new UnknownBlockView(block, editor),
     };
 
@@ -279,7 +282,30 @@ internal abstract class TextHoldingView : BlockView
     /// <summary>What decides how a block's text looks: the text, and what its kind does to it.</summary>
     private static (RichText, BlockKind, int) State(Block block) => (
         block.Text, block.Kind,
-        block.Kind == BlockKind.Heading ? block.Level : block.Kind == BlockKind.Todo && block.IsChecked ? 1 : 0);
+        block.Kind switch
+        {
+            BlockKind.Heading => block.Level,
+            BlockKind.Todo => block.IsChecked ? 1 : 0,
+            // A cell: whether it is a header, and where its text sits.
+            BlockKind.TableCell => (block.IsHeader ? 1 : 0) + 2 * (int)(block.Align ?? CellAlign.Left),
+            _ => 0,
+        });
+
+    /// <summary>
+    /// The mouse went down in the view beside its text, where a cell has
+    /// room that its text does not fill. The caret goes to the place in the
+    /// text nearest to it.
+    /// </summary>
+    protected void PressedBesideText(MouseButtonEventArgs e)
+    {
+        if (box is null)
+        {
+            StillPressed(e, e.ClickCount);
+            return;
+        }
+        e.Handled = true;
+        Editor.Select(EditorSelection.Caret(Block.Id, box.OffsetAt(e.GetPosition(box))));
+    }
 
     public override void Configure(Block block, int ordinal)
     {

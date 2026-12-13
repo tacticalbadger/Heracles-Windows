@@ -1,6 +1,7 @@
 //! Markdown in and out.
 
 use super::html::{HtmlOptions, html_to_doc};
+use super::table::inline_of_blocks;
 use super::{Document, Node};
 use pulldown_cmark::{Options, Parser};
 use serde_json::Value;
@@ -72,6 +73,7 @@ fn block(node: &Node) -> String {
         "horizontalRule" => "---".to_string(),
         "codeMirrorBlock" => code_fence(node),
         "image" => image(node),
+        "table" => table(node),
         "calloutBlock" => {
             let emoji = attr(node, "emoji").unwrap_or("💡");
             quote(&format!("{emoji} {}", blocks(&node.content)))
@@ -92,6 +94,37 @@ fn block(node: &Node) -> String {
         }
         _ => blocks(&node.content),
     }
+}
+
+/// A table as a pipe table. Markdown has no table without a header, so the
+/// first row is written as one whether or not it is. Each column is
+/// aligned as its first cell is.
+fn table(node: &Node) -> String {
+    let Some(first) = node.content.first() else { return String::new() };
+    let columns = first.content.len();
+    let line = |cells: Vec<String>| format!("| {} |", cells.join(" | "));
+    let row = |row: &Node| {
+        let mut cells: Vec<String> = row.content.iter().take(columns).map(cell).collect();
+        cells.resize(columns, " ".to_string());
+        line(cells)
+    };
+    let marks = first.content.iter().map(|cell| match attr(cell, "align") {
+        Some("left") => ":---",
+        Some("center") => ":---:",
+        Some("right") => "---:",
+        _ => "---",
+    });
+    let mut lines = vec![row(first), line(marks.map(String::from).collect())];
+    lines.extend(node.content[1..].iter().map(row));
+    lines.join("\n")
+}
+
+/// A cell's text on one line. A `|` would end the cell and a line break the
+/// row, so each is written the way Markdown has for it inside a table.
+fn cell(cell: &Node) -> String {
+    let text = inline(&inline_of_blocks(&cell.content)).replace("\\\n", "<br>").replace('|', "\\|");
+    let text = text.trim();
+    if text.is_empty() { " ".to_string() } else { text.to_string() }
 }
 
 fn list(node: &Node, style: ListStyle) -> String {

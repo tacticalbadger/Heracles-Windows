@@ -1,7 +1,7 @@
 //! Full-text search over titles and document text.
 
 use super::Store;
-use super::notes::note_from_row;
+use super::notes::{NOTE_KIND, note_from_row};
 use crate::error::Result;
 use crate::model::{SearchHit, SnippetPart};
 use rusqlite::params;
@@ -58,19 +58,17 @@ impl Store {
             return Ok(Vec::new());
         };
         self.read(|connection| {
-            let mut statement = connection.prepare(
-                "SELECT note.id,
-                        CASE WHEN EXISTS (SELECT 1 FROM github_board WHERE github_board.note_id = note.id)
-                             THEN 'githubboard' ELSE note.kind END,
-                        note.parent_id, note.title, note.icon, note.position,
-                        note.favorited, note.archived, note.trashed, note.created_at, note.updated_at,
+            let mut statement = connection.prepare(&format!(
+                "SELECT notes.id, {NOTE_KIND},
+                        notes.parent_id, notes.title, notes.icon, notes.position,
+                        notes.favorited, notes.archived, notes.trashed, notes.created_at, notes.updated_at,
                         snippet(notes_fts, 1, ?2, ?3, '…', ?4)
                  FROM notes_fts
-                 JOIN notes note ON note.key = notes_fts.rowid
-                 WHERE notes_fts MATCH ?1 AND note.trashed = 0
-                 ORDER BY bm25(notes_fts, ?5, 1.0), note.updated_at DESC
-                 LIMIT ?6",
-            )?;
+                 JOIN notes ON notes.key = notes_fts.rowid
+                 WHERE notes_fts MATCH ?1 AND notes.trashed = 0
+                 ORDER BY bm25(notes_fts, ?5, 1.0), notes.updated_at DESC
+                 LIMIT ?6"
+            ))?;
             let hits = statement
                 .query_map(
                     params![

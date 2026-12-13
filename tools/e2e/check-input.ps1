@@ -22,10 +22,15 @@
     tab dragged to another pane's tabs; a tab dragged to the side of a pane,
     for a pane of its own; a pane dragged by its grip across the bottom of
     two others, onto itself, and into another pane; a click and typing in a
-    pane that was moved; notes dragged in the sidebar.
+    pane that was moved; notes dragged in the sidebar; on a whiteboard, a
+    click that selects, a drag that moves, Ctrl+Z, a double-click into a
+    card and typing in it, Esc, a letter for a tool, a rectangle dragged
+    out, Delete, a stroke of the pen, a note dragged from the sidebar onto
+    the board, the wheel, and Ctrl with the wheel; and in a table, a click
+    in a cell, typing, and Tab to the next cell and past the last.
 
     BEFORE RUNNING: leave the mouse and the keyboard alone until it has
-    finished (about a minute). It brings the app to the front, and stops, with
+    finished (about two minutes). It brings the app to the front, and stops, with
     nothing typed or clicked, the moment another program has the keyboard.
     It never copies or pastes: the clipboard is left as it was.
 
@@ -370,6 +375,125 @@ Test-Ui 'sidebar: and nothing else was moved by it' {
     $order = Get-TreeOrder
     [array]::IndexOf($order, $everyRow) -eq [array]::IndexOf($order, $tripRow) + 1 -and [array]::IndexOf($order, $tripRow) -gt [array]::IndexOf($order, $plansRow)
 }
+
+# --- 7. A whiteboard under a real mouse and keyboard ---
+$boardRow = Get-UiId -Name 'Harbour board' -Prefix 'note:' -Within 'Sidebar'
+Send-Click $boardRow
+$boardPane = @(Get-Panes | Where-Object { Find-Ui -Id "Whiteboard:$_" })[0]
+$surface = "Whiteboard:$boardPane"
+function Get-Things { @(Get-UiIds -Prefix 'BoardThing:' -Within $surface | Select-Object -Unique) }
+Test-Ui 'whiteboard: a click on its row shows the board, and how far it is zoomed' { $boardPane -and @(Get-Things).Count -eq 6 -and (Get-UiStatus 'BoardZoom') -match '^\d+%$' }
+# A pane too narrow for the whole board shows it smaller than its true size.
+$zoomWas = Get-UiStatus 'BoardZoom'
+# How many pixels a unit of the board is: the shape is 620 units wide.
+$shapeRect = Get-UiRect 'BoardThing:seed-shape'
+$unit = $shapeRect[2] / 620.0
+
+Send-Click 'BoardThing:seed-sticky'
+Test-Ui 'whiteboard: a click on a thing selects it' { (Get-UiStatus 'BoardThing:seed-sticky') -eq 'selected' -and (Get-UiStatus $surface) -match ', 1 selected, ' }
+# Down by eighty units. Things line up with each other's edges, six units at most.
+$was = Get-UiRect 'BoardThing:seed-sticky'
+$arrowWas = Get-UiRect 'BoardThing:seed-arrow'
+& $Ui dragto -Id 'BoardThing:seed-sticky' -ToId 'BoardThing:seed-sticky' -ToY ([int](80 * $unit)) 6>&1 | Out-Null
+Start-Sleep -Milliseconds 400
+Test-Ui 'whiteboard: a drag moves it, down and not across' {
+    $now = Get-UiRect 'BoardThing:seed-sticky'
+    $now -and [Math]::Abs(($now[1] - $was[1]) - 80 * $unit) -le 7 * $unit -and [Math]::Abs($now[0] - $was[0]) -le 7 * $unit
+}
+Test-Ui 'whiteboard: and the arrow joined to it follows' { ($arrow = Get-UiRect 'BoardThing:seed-arrow') -and $arrow[3] -gt $arrowWas[3] }
+Send-Keys '^z'
+Test-Ui 'whiteboard: Ctrl+Z puts it back, the board having the keyboard' {
+    $now = Get-UiRect 'BoardThing:seed-sticky'
+    $now -and [Math]::Abs($now[1] - $was[1]) -le 2 -and [Math]::Abs($now[0] - $was[0]) -le 2
+}
+& $Ui click -Id 'BoardThing:seed-sticky' -Double 6>&1 | Out-Null
+Start-Sleep -Milliseconds 400
+Test-Ui 'whiteboard: a double-click on a card puts the keyboard in its text' { (Get-UiStatus 'BoardThing:seed-sticky') -eq 'typing' }
+Send-Text ' sharp'
+Test-Ui 'whiteboard: and what is typed goes into the card, after its words' { Get-UiId -Name 'Ferry 07:40 sharp' -Prefix 'Block:' -Within 'BoardThing:seed-sticky' }
+Send-Text 'p'
+Test-Ui 'whiteboard: a letter typed in a card is a letter, not a tool' {
+    (Get-UiId -Name 'Ferry 07:40 sharpp' -Prefix 'Block:' -Within 'BoardThing:seed-sticky') -and (Get-UiStatus 'BoardTool:select') -eq 'chosen'
+}
+Send-Keys '{ESC}'
+Test-Ui 'whiteboard: Esc ends the typing and leaves the card selected' { (Get-UiStatus 'BoardThing:seed-sticky') -eq 'selected' }
+Send-Text 'r'
+Test-Ui 'whiteboard: with the keyboard the board''s again, a letter chooses its tool' { (Get-UiStatus 'BoardTool:shape.rectangle') -eq 'chosen' }
+# Dragged out where nothing is: to the right of the shape everything is on.
+$fromX = [int]($shapeRect[2] / 2 + 20 * $unit)
+$fromY = [int](-$shapeRect[3] / 2 + 20 * $unit)
+$before = Get-Things
+& $Ui dragto -Id 'BoardThing:seed-shape' -X $fromX -Y $fromY -ToId 'BoardThing:seed-shape' -ToX ($fromX + [int](100 * $unit)) -ToY ($fromY + [int](80 * $unit)) 6>&1 | Out-Null
+Start-Sleep -Milliseconds 400
+$drawn = @(Get-Things | Where-Object { $before -notcontains $_ })
+Test-Ui 'whiteboard: the rectangle tool draws a rectangle where it is dragged, as big as the drag' {
+    $drawn.Count -eq 1 -and (Get-UiName $drawn[0]) -eq 'Rectangle' -and ($made = Get-UiRect $drawn[0]) -and
+    [Math]::Abs($made[2] - 100 * $unit) -le 8 * $unit -and [Math]::Abs($made[3] - 80 * $unit) -le 8 * $unit
+}
+Test-Ui 'whiteboard: it is the one selected, and the tool is put down' { $drawn.Count -eq 1 -and (Get-UiStatus $drawn[0]) -eq 'selected' -and (Get-UiStatus 'BoardTool:select') -eq 'chosen' }
+Send-Keys '{DEL}'
+Test-Ui 'whiteboard: Delete takes away what is selected' { @(Get-Things).Count -eq 6 }
+Send-Text 'p'
+$before = Get-Things
+& $Ui dragto -Id 'BoardThing:seed-shape' -X $fromX -Y $fromY -ToId 'BoardThing:seed-shape' -ToX ($fromX + [int](90 * $unit)) -ToY ($fromY + [int](120 * $unit)) 6>&1 | Out-Null
+Start-Sleep -Milliseconds 400
+$stroke = @(Get-Things | Where-Object { $before -notcontains $_ })
+Test-Ui 'whiteboard: the pen draws a stroke, and stays in hand' { $stroke.Count -eq 1 -and (Get-UiName $stroke[0]) -eq 'Drawing' -and (Get-UiStatus 'BoardTool:pen') -eq 'chosen' }
+Send-Text 'v'
+Test-Ui 'whiteboard: V puts the pen down' { (Get-UiStatus 'BoardTool:select') -eq 'chosen' }
+# A note from the sidebar, let go on the board beside everything on it.
+$budgetRow = Get-UiId -Name 'Budget' -Prefix 'note:' -Within 'Sidebar'
+Send-Drag $budgetRow 'BoardThing:seed-shape' -Right ($fromX + [int](40 * $unit)) -Down ([int]($shapeRect[3] / 2 - 30 * $unit))
+Test-Ui 'whiteboard: a note dragged from the sidebar onto the board is a link to it' {
+    @(Get-Things).Count -eq 8 -and (Get-UiId -Name 'Budget' -Prefix 'BoardThing:' -Within $surface)
+}
+Test-Ui 'whiteboard: and the note stays where it was in the sidebar' { Get-UiId -Name 'Budget' -Prefix 'note:' -Within 'Sidebar' }
+# The wheel moves the canvas: towards the user, what is on it goes up.
+$was = Get-UiRect 'BoardThing:seed-sticky'
+& $Ui wheel -Id $surface -Y -2 6>&1 | Out-Null
+Start-Sleep -Milliseconds 400
+Test-Ui 'whiteboard: the wheel moves the canvas, and does not zoom it' {
+    ($now = Get-UiRect 'BoardThing:seed-sticky') -and ($was[1] - $now[1]) -gt 40 * $unit -and [Math]::Abs($now[0] - $was[0]) -le 2 -and (Get-UiStatus 'BoardZoom') -eq $zoomWas
+}
+& $Ui wheel -Id $surface -Y 3 -Keys ctrl 6>&1 | Out-Null
+Start-Sleep -Milliseconds 400
+$null = Wait-Ui { (Get-UiStatus 'BoardZoom') -ne $zoomWas } 3000
+Test-Ui "whiteboard: with Ctrl held it zooms (from $zoomWas to $(Get-UiStatus 'BoardZoom'))" {
+    (Get-UiStatus 'BoardZoom') -match '^(\d+)%$' -and [int]$Matches[1] -gt 1.2 * [int]($zoomWas -replace '%', '')
+}
+
+# --- 8. A table under a real mouse and keyboard ---
+$everyRow = Get-UiId -Name 'Every kind of block' -Prefix 'note:' -Within 'Sidebar'
+Send-Click $everyRow
+$tablePane = @(Get-Panes | Where-Object { Find-Ui -Id "Tab:${_}:$($everyRow -replace '^note:', '')" })[0]
+$table = @(Get-UiIds -Prefix 'Table:' -Within "NoteText:$tablePane")[0]
+function Get-Cells { @(Get-UiIds -Prefix 'Block:' -Within $table | Select-Object -Unique) }
+$tent = Get-UiId -Name 'Tent' -Prefix 'Block:' -Within $table
+# The table is far down the page: the caret put in a cell brings it into view.
+Set-UiFocus $tent
+Start-Sleep -Milliseconds 500
+Send-Click $tent
+Send-Keys '{END}'
+Send-Text ' and pegs'
+Test-Ui 'table: a click in a cell puts the caret there, and keys are typed into it' { (Get-UiName $tent) -eq 'Tent and pegs' }
+Send-Keys '{TAB}'
+Send-Text '3 kg'
+Test-Ui 'table: Tab goes to the next cell with its words selected, so typing replaces them' {
+    (Get-UiId -Name '3 kg' -Prefix 'Block:' -Within $table) -and -not (Get-UiId -Name '2.4 kg' -Prefix 'Block:' -Within $table)
+}
+Send-Keys '+{TAB}'
+Send-Text 'Tent'
+Test-Ui 'table: Shift+Tab goes back to the one before' { (Get-UiName $tent) -eq 'Tent' }
+# From the last cell of the table, Tab adds a row.
+$last = @(Get-Cells)[-1]
+Set-UiFocus $last
+Start-Sleep -Milliseconds 300
+Send-Keys '{TAB}'
+Send-Text 'Lantern'
+Test-Ui 'table: Tab in the last cell adds a row, and typing goes on in it' { @(Get-Cells).Count -eq 12 -and (Get-UiId -Name 'Lantern' -Prefix 'Block:' -Within $table) }
+Send-Keys '{ENTER}'
+Send-Text 'and oil'
+Test-Ui 'table: Enter is a new line in the cell, not a new row' { @(Get-Cells).Count -eq 12 -and @(Get-UiTree -Within $table | Where-Object { $_ -match "value='Lantern and oil'" }).Count -eq 1 }
 
 Test-Ui 'the log holds no unhandled exception' { -not ((Get-Content $LogFile -ErrorAction SilentlyContinue) -match 'unhandled exception') }
 Test-Ui 'the log shows nothing going wrong' { -not ((Get-Content $LogFile -ErrorAction SilentlyContinue) -match 'error shown') }

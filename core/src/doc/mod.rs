@@ -11,6 +11,7 @@
 
 pub mod html;
 pub mod markdown;
+pub mod table;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -62,7 +63,7 @@ const MAX_DEPTH: usize = 40;
 pub const BLOCK_ID_ATTR: &str = "blockId";
 
 /// The node types that carry a block id. Block links point at these.
-pub const BLOCK_ID_TYPES: [&str; 10] = [
+pub const BLOCK_ID_TYPES: [&str; 11] = [
     "paragraph",
     "heading",
     "blockquote",
@@ -73,6 +74,7 @@ pub const BLOCK_ID_TYPES: [&str; 10] = [
     "calloutBlock",
     "toggleBlock",
     "image",
+    "table",
 ];
 
 impl Mark {
@@ -134,6 +136,23 @@ impl Node {
                     ["alt", "title"].iter().filter_map(|name| self.attr_str(name)).collect();
                 if !described.is_empty() {
                     lines.push(described.join(" "));
+                }
+            }
+            // A row is one line, so that a search shows the cells that
+            // belong together.
+            "tableRow" => {
+                let cells: Vec<String> = self
+                    .content
+                    .iter()
+                    .map(|cell| {
+                        let mut within = Vec::new();
+                        cell.collect_plain_text(&mut within);
+                        within.join(" ").replace('\n', " ")
+                    })
+                    .collect();
+                let row = cells.join("\t");
+                if !row.trim().is_empty() {
+                    lines.push(row.trim_end_matches('\t').to_string());
                 }
             }
             _ if self.content.iter().any(Node::is_inline) => {

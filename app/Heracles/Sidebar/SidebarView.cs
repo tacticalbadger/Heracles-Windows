@@ -19,6 +19,10 @@ internal sealed class SidebarView : DockPanel
     private readonly Workspace workspace;
     private readonly TextBox search;
     private readonly ListBox list;
+
+    /// <summary>At the foot: what is coming in, while a PDF is read off to the side. A long one takes a while.</summary>
+    private readonly TextBlock importing = Ui.Line("", 0.7);
+    private readonly DockPanel importingRow = new() { Margin = new Thickness(12, 6, 12, 6), Visibility = Visibility.Collapsed };
     private readonly HashSet<string> collapsed = [];
     private readonly Dictionary<string, ListBoxItem> items = [];
     private IReadOnlyList<SidebarRow>? shownRows;
@@ -38,6 +42,7 @@ internal sealed class SidebarView : DockPanel
         newMenu.Items.Add(Ui.Item("Page", () => workspace.CreateNote(NoteKind.Page)));
         newMenu.Items.Add(Ui.Item("Section", () => workspace.CreateNote(NoteKind.Section)));
         newMenu.Items.Add(Ui.Item("To-Do List", () => workspace.CreateNote(NoteKind.TodoList)));
+        newMenu.Items.Add(Ui.Item("Whiteboard", () => workspace.CreateNote(NoteKind.Whiteboard)));
         newMenu.Items.Add(Ui.Item("GitHub Issues", workspace.OpenGitHubBoard));
         newMenu.Items.Add(new Separator());
         newMenu.Items.Add(Ui.Item("Notebook", () => workspace.CreateNote(NoteKind.Notebook)));
@@ -63,6 +68,16 @@ internal sealed class SidebarView : DockPanel
         top.Children.Add(searchBox);
         SetDock(top, Dock.Top);
         Children.Add(top);
+
+        importing.FontSize = 11;
+        importing.TextTrimming = TextTrimming.CharacterEllipsis;
+        var busy = new ProgressBar { IsIndeterminate = true, Width = 34, Height = 4, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        SetDock(busy, Dock.Left);
+        importingRow.Children.Add(busy);
+        importingRow.Children.Add(importing);
+        importingRow.Id("SidebarImporting");
+        SetDock(importingRow, Dock.Bottom);
+        Children.Add(importingRow);
 
         list = new ListBox { BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent }.Id("Sidebar").Named("Notes");
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
@@ -92,6 +107,14 @@ internal sealed class SidebarView : DockPanel
     /// </summary>
     public void Refresh()
     {
+        // What is coming in is said whatever else is shown.
+        var label = AppModel.ImportingLabel(model.Importing);
+        importingRow.Visibility = label is null ? Visibility.Collapsed : Visibility.Visible;
+        if (label is not null)
+        {
+            importing.Text = label;
+            System.Windows.Automation.AutomationProperties.SetName(importingRow, label);
+        }
         refreshing = true;
         try
         {
@@ -211,8 +234,28 @@ internal sealed class SidebarView : DockPanel
         {
             // Picked up once the pointer has moved a little with the button
             // down: a click stays a click.
-            item.PreviewMouseLeftButtonDown += (_, e) => pressed = (row, e.GetPosition(list));
-            item.PreviewMouseLeftButtonUp += (_, _) => pressed = null;
+            //
+            // A row that can be picked up is chosen when the button comes up
+            // on it, not when it goes down, as a list would have it. A
+            // press may be the start of a drag, and opening the note at the
+            // press took away what it was being dragged to: a whiteboard in
+            // the one pane there is. (Found by the first real drag of a
+            // note onto a board.)
+            item.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                // Its arrow, which folds and unfolds, is a button of its own.
+                if (IsInButton(e.OriginalSource as DependencyObject, item)) return;
+                pressed = (row, e.GetPosition(list));
+                item.CaptureMouse();
+                e.Handled = true;
+            };
+            item.PreviewMouseLeftButtonUp += (_, e) =>
+            {
+                var clicked = pressed is { } down && ReferenceEquals(down.Row, row);
+                pressed = null;
+                if (item.IsMouseCaptured) item.ReleaseMouseCapture();
+                if (clicked && new Rect(item.RenderSize).Contains(e.GetPosition(item))) Choose(item);
+            };
             item.PreviewMouseMove += (_, e) =>
             {
                 if (e.LeftButton != MouseButtonState.Pressed || pressed is not { } down || !ReferenceEquals(down.Row, row)) return;
@@ -223,8 +266,9 @@ internal sealed class SidebarView : DockPanel
                     return;
                 }
                 pressed = null;
+                if (item.IsMouseCaptured) item.ReleaseMouseCapture();
                 // Under a name of its own, not as text: a text box takes any text dropped on it.
-                DragDrop.DoDragDrop(item, new DataObject(SidebarDrop.Format, carried.Id), DragDropEffects.Move);
+                DragDrop.DoDragDrop(item, new DataObject(SidebarDrop.Format, carried.Id), DragDropEffects.Move | DragDropEffects.Copy);
                 mark.Clear();
             };
         }
@@ -256,6 +300,36 @@ internal sealed class SidebarView : DockPanel
 
     private static string? Carried(IDataObject data) => data.GetDataPresent(SidebarDrop.Format) ? data.GetData(SidebarDrop.Format) as string : null;
 
+    /// <summary>The files being dragged in from elsewhere that can be imported.</summary>
+    private static IReadOnlyList<string> Files(IDataObject data) =>
+        data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files
+            ? [.. files.Where(Transfer.IsImportable)]
+            : [];
+
+    /// <summary>Where files would land, let go on a part of a row. Null when they may not go there.</summary>
+    internal SidebarLanding? LandingForFiles(string rowKey, DropZone zone)
+    {
+        if (IsSearching || shownRows is not { } rows) return null;
+        for (var index = 0; index < rows.Count; index++)
+        {
+            if (rows[index].Key == rowKey) return SidebarDrop.LandingOfNew(rows, index, zone, model.Library);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Import files where a landing says: inside the notebook, section or
+    /// page they were let go on, or at the line between two rows. A row
+    /// they went into opens to show them.
+    /// </summary>
+    internal void LandFiles(IReadOnlyList<string> files, SidebarLanding landing)
+    {
+        if (landing.ParentId is not { } parent) return;
+        if (landing.OnKey is not null) collapsed.Remove(parent);
+        workspace.ImportFiles(files, parent, landing.BeforeId);
+        Refresh();
+    }
+
     /// <summary>Where a note would land, let go on a part of a row. Null when it may not go there.</summary>
     internal SidebarLanding? LandingFor(string noteId, string rowKey, DropZone zone)
     {
@@ -277,13 +351,20 @@ internal sealed class SidebarView : DockPanel
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        if (Carried(e.Data) is not { } noteId) return;
+        var noteId = Carried(e.Data);
+        // Files from elsewhere are imported where they are let go.
+        var files = noteId is null ? Files(e.Data) : [];
+        if (noteId is null && files.Count == 0) return;
         e.Handled = true;
         e.Effects = DragDropEffects.None;
         var point = e.GetPosition(list);
-        var landing = RowAt(point) is { } at && shownRows is { } rows ? LandingFor(noteId, rows[at.Index].Key, at.Zone) : null;
+        SidebarLanding? landing = null;
+        if (RowAt(point) is { } at && shownRows is { } rows)
+        {
+            landing = noteId is not null ? LandingFor(noteId, rows[at.Index].Key, at.Zone) : LandingForFiles(rows[at.Index].Key, at.Zone);
+        }
         Show(landing);
-        if (landing is not null) e.Effects = DragDropEffects.Move;
+        if (landing is not null) e.Effects = noteId is not null ? DragDropEffects.Move : DragDropEffects.Copy;
 
         // Held near the top or the bottom, the list moves to bring more of itself in reach.
         if (Scroller(list) is { } scroll && sinceScroll.ElapsedMilliseconds > 90)
@@ -300,7 +381,17 @@ internal sealed class SidebarView : DockPanel
     private void OnDrop(object sender, DragEventArgs e)
     {
         mark.Clear();
-        if (Carried(e.Data) is not { } noteId) return;
+        if (Carried(e.Data) is not { } noteId)
+        {
+            if (Files(e.Data) is not { Count: > 0 } files) return;
+            e.Handled = true;
+            if (RowAt(e.GetPosition(list)) is { } over && shownRows is { } shown
+                && LandingForFiles(shown[over.Index].Key, over.Zone) is { } where)
+            {
+                LandFiles(files, where);
+            }
+            return;
+        }
         e.Handled = true;
         if (RowAt(e.GetPosition(list)) is { } at && shownRows is { } rows && LandingFor(noteId, rows[at.Index].Key, at.Zone) is { } landing)
         {
@@ -360,6 +451,30 @@ internal sealed class SidebarView : DockPanel
         return grid;
     }
 
+    /// <summary>The row shown for a key, for a test to press: "note:&lt;id&gt;".</summary>
+    internal ListBoxItem? RowFor(string key) => items.GetValueOrDefault(key);
+
+    /// <summary>Whether something in a row is a button of the row's, or in one.</summary>
+    private static bool IsInButton(DependencyObject? what, ListBoxItem row)
+    {
+        for (var at = what; at is not null && !ReferenceEquals(at, row);)
+        {
+            if (at is System.Windows.Controls.Primitives.ButtonBase) return true;
+            at = at is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// A row was clicked: it is the one chosen, as a press on a row of a
+    /// list chooses it. A row that is chosen already says nothing more.
+    /// </summary>
+    internal void Choose(ListBoxItem item)
+    {
+        item.Focus();
+        if (!item.IsSelected) list.SelectedItem = item;
+    }
+
     private void Toggle(string noteId)
     {
         if (!collapsed.Remove(noteId)) collapsed.Add(noteId);
@@ -395,6 +510,7 @@ internal sealed class SidebarView : DockPanel
         menu.Items.Add(Ui.Item("New Page", () => Create(NoteKind.Page, notebook)));
         menu.Items.Add(Ui.Item("New Section", () => Create(NoteKind.Section, notebook)));
         menu.Items.Add(Ui.Item("New To-Do List", () => Create(NoteKind.TodoList, notebook)));
+        menu.Items.Add(Ui.Item("New Whiteboard", () => Create(NoteKind.Whiteboard, notebook)));
         menu.Items.Add(new Separator());
         menu.Items.Add(Ui.Item("Rename…", () => Rename(notebook)));
         menu.Items.Add(Ui.Item("Delete Notebook", () => model.Delete(notebook.Id)));
@@ -412,10 +528,12 @@ internal sealed class SidebarView : DockPanel
             menu.Items.Add(Ui.Item("Empty Trash", () => model.EmptyTrash()));
             return menu;
         }
-        if (note.Kind is not (NoteKind.TodoList or NoteKind.GithubBoard))
+        // A to-do list, the GitHub board, a PDF and a whiteboard hold no notes.
+        if (note.Kind.HoldsNotes())
         {
             menu.Items.Add(Ui.Item("New Page Inside", () => Create(NoteKind.Page, note)));
             menu.Items.Add(Ui.Item("New To-Do List Inside", () => Create(NoteKind.TodoList, note)));
+            menu.Items.Add(Ui.Item("New Whiteboard Inside", () => Create(NoteKind.Whiteboard, note)));
             menu.Items.Add(new Separator());
         }
         menu.Items.Add(Ui.Item("Rename…", () => Rename(note)));

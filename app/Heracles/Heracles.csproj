@@ -51,6 +51,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- PDFium, the library that reads and draws PDFs: Chromium's, as built
+         and packaged by Benoit Blanchon (pdfium-binaries). Windows has no
+         reader of its own that gives a PDF's text or says where a word is
+         on a page. It is one native file for each processor, beside the
+         program, with its license notices in Licenses\PDFium.txt. The
+         package step refuses a build without either. -->
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="161.0.8206" />
+    <Content Include="Licenses\PDFium.txt" Link="Licenses\PDFium.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Heracles.Tests" />
   </ItemGroup>
 

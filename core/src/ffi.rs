@@ -7,7 +7,7 @@
 //! would otherwise have to copy.
 
 use crate::error::Result;
-use crate::model::{IMAGE_URL_SCHEME, Note, StoredDocument, Task, TaskPatch};
+use crate::model::{IMAGE_URL_SCHEME, Note, PdfText, StoredDocument, Task, TaskPatch};
 use crate::store::Store;
 use std::sync::Arc;
 
@@ -93,12 +93,23 @@ impl Store {
         self.save_document(note_id, content, origin.as_deref())
     }
 
-    /// Create a page from a Markdown or HTML file. The page is named for the
-    /// file, and images the file refers to beside it are brought into the
-    /// image store. With no parent it goes in the first notebook.
+    /// Create a page from a file: Markdown, HTML, a Word document, an Excel
+    /// workbook, or CSV. `import_extensions()` lists what is read, and a
+    /// PDF, which goes to `import_pdf`. The page
+    /// is named for the file, and its pictures are brought into the image
+    /// store. With no parent it goes in the first notebook.
     #[uniffi::method(name = "import_file")]
     pub fn ffi_import_file(&self, path: &str, parent_id: Option<String>) -> Result<Note> {
         self.import_file(path, parent_id.as_deref())
+    }
+
+    /// Keep a PDF whole in the library and make the note that shows it.
+    /// The core reads no PDF: `text` is what the app read from this one,
+    /// the text of each page in order and whether the PDF lets its text be
+    /// copied. With no parent the note goes in the first notebook.
+    #[uniffi::method(name = "import_pdf")]
+    pub fn ffi_import_pdf(&self, path: &str, parent_id: Option<String>, text: PdfText) -> Result<Note> {
+        self.import_pdf(path, parent_id.as_deref(), text)
     }
 
     /// Write a note's content to `destination` as Markdown. Its images are

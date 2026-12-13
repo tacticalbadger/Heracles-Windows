@@ -130,11 +130,19 @@ fn quotes_rules_and_hard_breaks() {
 }
 
 #[test]
-fn tables_keep_their_text() {
-    let value = blocks("| a | b |\n|---|---|\n| c | d |\n");
-    let texts: Vec<&str> =
-        value.as_array().unwrap().iter().map(|block| block["content"][0]["text"].as_str().unwrap()).collect();
-    assert_eq!(texts, vec!["a", "b", "c", "d"]);
+fn a_markdown_table_comes_in_as_a_table_with_its_alignment() {
+    let value = blocks("| a | b |\n|:--|--:|\n| c | d |\n");
+    let table = &value[0];
+    assert_eq!(table["type"], json!("table"));
+    let cell = |row: usize, column: usize| table["content"][row]["content"][column].clone();
+    assert_eq!(cell(0, 0)["type"], json!("tableHeader"));
+    assert_eq!(cell(0, 1)["type"], json!("tableHeader"));
+    assert_eq!(cell(1, 0)["type"], json!("tableCell"));
+    assert_eq!(cell(0, 0)["attrs"], json!({"align": "left"}));
+    assert_eq!(cell(0, 1)["attrs"], json!({"align": "right"}));
+    assert_eq!(cell(1, 0)["attrs"], json!({"align": "left"}));
+    assert_eq!(cell(1, 1)["attrs"], json!({"align": "right"}));
+    assert_eq!(cell(1, 1)["content"][0]["content"][0]["text"], json!("d"));
 }
 
 #[test]
@@ -319,4 +327,77 @@ fn an_underlined_link_keeps_both_through_markdown() {
     let marks: Vec<&str> = reread[0]["content"][1]["marks"].as_array().unwrap().iter().map(|mark| mark["type"].as_str().unwrap()).collect();
     assert_eq!(reread[0]["content"][1]["text"], "the site");
     assert_eq!(marks, ["link", "underline"]);
+}
+
+// ─── Tables ─────────────────────────────────────────────────────────────────
+
+fn html_blocks(html: &str) -> Value {
+    let stored: Value = serde_json::from_str(&html_to_doc(html, HtmlOptions::default()).to_json()).unwrap();
+    stored["content"].clone()
+}
+
+#[test]
+fn a_table_is_written_as_a_pipe_table() {
+    let html = "<table><tr><th>a</th><th align=right>b</th></tr><tr><td>c</td><td align=right>d</td></tr></table>";
+    assert_eq!(markdown_of(html), "| a | b |\n| --- | ---: |\n| c | d |\n");
+}
+
+#[test]
+fn every_alignment_has_its_mark() {
+    let html = "<table><tr><th align=left>a</th><th align=center>b</th><th align=right>c</th><th>d</th></tr>\
+                <tr><td>1</td><td>2</td><td>3</td><td>4</td></tr></table>";
+    assert_eq!(markdown_of(html).lines().nth(1), Some("| :--- | :---: | ---: | --- |"));
+}
+
+#[test]
+fn a_pipe_and_a_line_break_in_a_cell_are_written_so_they_come_back() {
+    let html = "<table><tr><th>h</th><th>k</th></tr><tr><td>x|y<br>z</td><td></td></tr></table>";
+    let markdown = markdown_of(html);
+    assert_eq!(markdown, "| h | k |\n| --- | --- |\n| x\\|y<br>z |   |\n");
+
+    let back = blocks(&markdown);
+    assert_eq!(
+        back[0]["content"][1]["content"][0]["content"][0]["content"],
+        json!([{"type": "text", "text": "x|y"}, {"type": "hardBreak"}, {"type": "text", "text": "z"}])
+    );
+    assert_eq!(back[0]["content"][1]["content"][1], json!({"type": "tableCell", "content": [{"type": "paragraph"}]}));
+}
+
+#[test]
+fn a_pipe_in_code_in_a_cell_comes_back_too() {
+    let html = "<table><tr><th>h</th><th>k</th></tr><tr><td><code>a|b</code></td><td>c</td></tr></table>";
+    let back = blocks(&markdown_of(html));
+    assert_eq!(
+        back[0]["content"][1]["content"][0]["content"][0]["content"],
+        json!([{"type": "text", "text": "a|b", "marks": [{"type": "code"}]}])
+    );
+}
+
+#[test]
+fn a_table_with_no_header_row_is_written_with_its_first_row_as_one() {
+    let markdown = markdown_of("<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>");
+    assert_eq!(markdown, "| a | b |\n| --- | --- |\n| c | d |\n");
+    // Markdown has no table without a header, so that is how it comes back.
+    assert_eq!(blocks(&markdown)[0]["content"][0]["content"][0]["type"], json!("tableHeader"));
+}
+
+#[test]
+fn marks_and_links_in_a_cell_are_written() {
+    let html = r#"<table><tr><th>h</th><th>k</th></tr>
+        <tr><td><b>bold</b> and <a href="https://e.com">t</a></td><td><i>it</i></td></tr></table>"#;
+    assert_eq!(markdown_of(html).lines().nth(2), Some("| **bold** and [t](https://e.com) | *it* |"));
+}
+
+#[test]
+fn a_table_round_trips() {
+    let html = "<table><tr><th>Item</th><th align=right>Qty</th><th align=center>Note</th></tr>\
+                <tr><td>Tent</td><td align=right>1</td><td align=center>two<br>lines</td></tr>\
+                <tr><td></td><td align=right>12</td><td align=center><s>gone</s></td></tr></table>";
+    assert_eq!(blocks(&markdown_of(html)), html_blocks(html));
+}
+
+#[test]
+fn a_table_between_paragraphs_is_set_off_by_blank_lines() {
+    let html = "<p>before</p><table><tr><th>a</th><th>b</th></tr><tr><td>c</td><td>d</td></tr></table><p>after</p>";
+    assert_eq!(markdown_of(html), "before\n\n| a | b |\n| --- | --- |\n| c | d |\n\nafter\n");
 }

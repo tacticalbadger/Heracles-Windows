@@ -17,14 +17,18 @@ It began as an Electron app. The Mac side was rebuilt as a native app
 version 0.4.0). On 2026-11-22 the owner decided the Windows side does the
 same: no Electron, the same core, feature parity with the Mac app.
 
-**The Mac app is the behavioural reference, at its commit `a5fb61d`**
-(2026-12-11: its 0.5.4). The app was first built against `5dd0252`; on
+**The Mac app is the behavioural reference, at its commit `05fea4b`**
+(2026-12-13: its 0.6.0, `959de4a`, and the three commits after it, which
+are in no release of the Mac's yet: see "0.6.0"). The app was first
+built against `5dd0252`; on
 2026-11-25 the sixteen commits to `91076bf` (its 0.4.0) were read and
 brought across, on 2026-12-02 the thirty-two after that, to `9551e24`
 (its 0.5.0 and 0.5.2: see "0.3.2" at the end of these notes), later
 the same day the eleven after those, to `7ed9742` (its 0.5.3, panes
-arranged by dragging: see "0.3.3"), and on 2026-12-11 the eight after
-those (its 0.5.4, every emoji: see "0.5.4"). **From 0.5.4 on a Windows
+arranged by dragging: see "0.3.3"), on 2026-12-11 the eight after
+those (its 0.5.4, every emoji: see "0.5.4"), and on 2026-12-13 the
+fifty-eight after those (its 0.6.0, tables, PDFs and whiteboards: see
+"0.6.0"). **From 0.5.4 on a Windows
 version carries the Mac's number** (see Decisions). When the design is
 silent, do what the Mac app does. Two places to read it:
 
@@ -32,12 +36,14 @@ silent, do what the Mac app does. Two places to read it:
   it; never add it as a remote here and never push to it. **Its working
   tree may be behind**: `git fetch origin` there, then read from
   `origin/main` (`git show origin/main:macos/Sources/HeraclesApp/Updates.swift`,
-  `git log --oneline a5fb61d..origin/main` for what is new since). Fetching
+  `git log --oneline 05fea4b..origin/main` for what is new since). Fetching
   changes nothing of the owner's; do not pull or check out in his clone.
   Its `CHANGELOG.md` says what each of its versions gained, its
   `docs/status.md` what is built and what was never tried, and
   `docs/superpowers/specs/` has the design of each larger thing (the
-  GitHub board's is the one to read before touching `app\Heracles\GitHub`).
+  GitHub board's is the one to read before touching `app\Heracles\GitHub`,
+  the table's before `Editor\*Table*`, the PDF's before `app\Heracles\Pdf`,
+  and the whiteboard's before `app\Heracles\Whiteboard`).
   **To take its core**: `git -c core.autocrlf=false archive <commit> core |
   tar -x -C <scratch>` for the old and the new commit (without that
   setting the files come out with Windows line endings and every one of
@@ -284,6 +290,100 @@ publish it.
     will see after choosing an emoji for the text, and it is its own
     piece of work.
 
+Owner, 2026-12-13 (in this repository's own session): "the macos version
+just got a load of feature updates and a bug fix. make the windows
+version have parity. build a push a new release". The Mac's release of
+that day is 0.6.0, fifty-eight commits after its 0.5.4, and by the rule
+above this one carries the same number.
+
+- **Parity with the Mac's 0.6.0, released as 0.6.0**: tables in a note;
+  Word, Excel and CSV files imported, and files dropped on the sidebar;
+  PDFs kept whole and shown as their pages; whiteboards. Each has a
+  design in the Mac's repository, under `docs/superpowers/specs/` there
+  (`2026-12-12-tables-and-files-design.md`, `2026-12-12-pdfs-design.md`,
+  `2026-12-12-whiteboard-design.md`): read it before touching the part. Claude's calls within it, each open to change:
+  - **PDFs are read, drawn and written by PDFium, a library beside the
+    program. This is the one new thing the app depends on, and the owner
+    did not choose it: his to overturn.** The Mac has PDFKit, which is
+    the system's. Windows has nothing of its own that will do: its
+    `Windows.Data.Pdf` draws a page and that is all (no text, so no
+    search, no selecting, no "page of its text"; no links; and it writes
+    nothing), and a web view is ruled out by the first decision of all.
+    PDFium is the library Chromium reads PDFs with. What is taken is the
+    build the `bblanchon.PDFium.Win32` package carries (version
+    161.0.8206, for ARM64 and x64, **built without a JavaScript engine
+    and without XFA**, so a PDF runs no code here). It is its authors':
+    BSD and Apache 2.0, with the components it is built from under
+    their own terms, and every notice is in `Licenses\PDFium.txt` beside
+    the program, which the package step refuses a build without. It adds
+    some 7 MB to the app's folder.
+  - **A PDF's text is read by the app and handed to the core with the
+    file**, as on the Mac (`Store.ImportPdf(path, parent, PdfText)`):
+    the core keeps the file and the words, and reads no PDF itself.
+  - **A PDF's Find field has two buttons beside it**, for the next place
+    and the one before. The Mac has the field alone, with Return and
+    Shift-Return; those work here too, and the buttons are for a mouse.
+  - **A page number is gone to when the keyboard leaves its box**, as a
+    title is kept, as well as at Enter.
+  - **A whiteboard has no scroll view.** The Mac's canvas is the
+    document of a scroll view that magnifies, grown a screen at a time
+    to seem endless. Here what is in view is a place on the board and a
+    zoom (`WhiteboardController.Origin`, `Zoom`), and everything on it is
+    drawn through that: it has no edge because nothing says where one
+    is. So there are no scroll bars. **The wheel moves the canvas** (with
+    Shift, across), **Ctrl with the wheel zooms** about the pointer,
+    Space and a drag moves it as on the Mac, and so does a drag with the
+    wheel pressed.
+  - **Control stands where the Mac has Command, and Alt where it has
+    Option**: Ctrl held stops things lining up while they are dragged,
+    Ctrl with a double-click on a link opens its note beside, Alt with a
+    drag moves a copy.
+  - **While a board has the keyboard its keys are answered by the board
+    itself** (`WhiteboardController.KeyDown`), before the window's own
+    are asked: the letters of the tools, the brackets, Delete, the arrow
+    keys, and Ctrl with Z, Y, A, C, X, V, D and G. The Mac's menus send
+    those down its chain of responders; here a menu's key is the
+    window's, and a key the board takes never reaches it. Ctrl+D
+    duplicates what is selected on a board whenever a whiteboard is in
+    the pane with the keyboard, as on the Mac, and copies the whole note
+    by the menu only.
+  - **The three shapes are three buttons of the bar.** The Mac has one,
+    with a menu.
+  - **A board is written out from a drawing of itself**
+    (`WhiteboardController.Picture`): what every view on it has drawn,
+    each in its place, with nothing of the screen's. A PNG is that
+    drawing painted. A PDF is that drawing written piece by piece with
+    PDFium (`PdfDrawing`), **its text as text, in its own font, which
+    goes into the PDF whole**: a board with a few words on it is a PDF
+    of a megabyte or more. A font over 4 MB (the emoji's, a collection
+    of an East Asian script's) is not put in: its letters are written as
+    their outlines, to be seen and not selected.
+  - **A table makes views only for the cells in sight**
+    (`TableGridView`), where the Mac makes one for every cell. A sheet
+    at the core's limit (10,000 cells) opens in half a second so.
+  - **A sidebar row is chosen when the button comes up on it**, not when
+    it goes down. See "Found on Windows": a press that opened the note
+    took away the board it was being dragged to.
+  - **A board and each thing on it can be "invoked"** by a screen
+    reader, and by a check: on the board it is a click in the middle of
+    what is in view, which with a tool in hand makes its thing there,
+    and on a thing a double-click on it. Nothing on the Mac has this.
+  - **A card has no shadow.** The Mac's has a soft one, the view's and
+    not drawn. Here an effect on each of two hundred cards is what would
+    make a board drag.
+  - **The Mac's fix is one this app never needed**: there, Paste was
+    greyed out with only a picture on the clipboard. Here Paste was
+    never greyed out for what the clipboard holds. The rule itself was
+    brought over (`BlockEditorController.CanPaste`), and with it one
+    thing that was wrong here: a picture pasted into a table's cell is
+    no longer kept in the library, where nothing would show it.
+  - **Not taken on**: the Mac's `--snapshot` pictures and its self-test
+    (`look-whiteboard.ps1`, `check-pdf.ps1` and `check-whiteboard.ps1`
+    here); its `tableContext`, which tells the menu bar what the table
+    the caret is in has ticked (the menu here asks as it opens); and
+    touch, a pen that is a pen, and pinching, none of which the Mac has
+    a word about and none of which was tried.
+
 Claude's calls about updates, open to change, **each easy to change before
 a version is out and hard after**, since every copy that is out goes on
 doing what it was built to do:
@@ -447,7 +547,13 @@ dragging notes in the sidebar until the Mac built it (0.3.2).
 ```
 core/                     heracles-core (Rust, edition 2024, UniFFI 0.32)
   src/doc/                block document model, HTML and Markdown conversion
+                          (table.rs: a table read from and written to each)
+  src/formats/            files read into pages: Word (.docx), Excel (.xlsx,
+                          .xlsm), CSV and TSV, with the zip and XML they
+                          are made of
   src/store/              SQLite schema, notes, boards, search, image store
+                          (files.rs: a PDF kept whole beside the pictures,
+                          and its words for the search)
   src/emoji/              Unicode's list of emoji (data.tsv, written in the
                           Mac's repository by its tools/emoji/generate.py,
                           with Unicode's license notice beside it), and
@@ -473,7 +579,11 @@ app/
                           where it lands, PaneDropPlace, and what a drop
                           does to the tree), PaneDropZones (where a point in
                           a pane leads, and what is tinted: arithmetic),
-                          Workspace (the drag in flight among the rest),
+                          Workspace (the drag in flight among the rest;
+                          .Pdf.cs: PDFs brought in off the thread that
+                          draws, and what is done with the open one;
+                          .Whiteboard.cs: which pane shows which board,
+                          and what the menus ask of the open one),
                           PaneNodeView (PaneHost, and the tint over it),
                           PaneLeafView (the row of tabs and its grip),
                           PaneDropViews (PaneDropView: what lies over a
@@ -496,10 +606,45 @@ app/
                           a card, the connecting panel, the duplicate
                           picker), GitHubCardViews (what is on GitHub about
                           a card, in the task window)
-    Notes/                NoteDetailView (a note's title, its icon, and its
-                          editor), EditorCoordinator (the app's end of an
-                          editor: loading, saving, pictures, links),
+    Notes/                NoteDetailView (a note's title, its icon, and what
+                          it shows: its editor, its board, its PDF or its
+                          whiteboard), EditorCoordinator (the app's end of
+                          an editor: loading, saving, pictures, links),
                           ReadOnlyDocument (a note's words, for tests)
+    Pdf/                  a PDF. Pdfium (the calls into the library, all
+                          made holding Pdfium.Gate), PdfFile (one PDF open:
+                          its pages drawn, their text, where a letter is,
+                          a word found, a link), PdfReading (a PDF's text
+                          for the core, PdfPlace: where a reader was,
+                          PdfSearch: the places a word is and which is
+                          shown), PdfBuilder (a PDF made: pages, text,
+                          glyphs of a font, shapes, pictures), PdfLayout
+                          (where each page is: arithmetic), PdfPagesView
+                          (the pages in a pane: PdfCanvas draws those in
+                          sight and takes the mouse), PdfNoteView (the pane:
+                          the bar, the thumbnails, the password asked for)
+    Whiteboard/           a whiteboard. No view in these: BoardDocument (what
+                          is on a board, read and written; .Editing.cs:
+                          every change, each giving another board),
+                          BoardGeometry (where things are, BoardSnap,
+                          BoardHistory, BoardInk). Then
+                          WhiteboardController (the board in a pane: the
+                          document, the selection, the zoom and the place;
+                          .Pointer.cs: the mouse; .Tools.cs: making things;
+                          .Keys.cs: keys, commands, the clipboard;
+                          .Cards.cs: typing in a card; .Outside.cs: drops
+                          and pastes from elsewhere), BoardViews (a view
+                          for each kind of thing, BoardOverlayView,
+                          BoardCanvas, BoardPalette), BoardSurface (what a
+                          pane shows: takes the mouse and the keys),
+                          WhiteboardCardView (a card: a real editor's
+                          page), WhiteboardCoordinator (the app's end:
+                          loading, saving, one view handing over to
+                          another), WhiteboardExport (a board as a PNG and
+                          as a PDF, PdfDrawing), WhiteboardNoteView (the
+                          pane, and WhiteboardBar)
+    Licenses/             PDFium.txt: the notices of PDFium and of what it is
+                          built from, copied beside the program
     Emoji/                every emoji. Its namespace is Heracles.Emojis:
                           "Emoji" alone is taken (see "Found on Windows").
                           EmojiCatalog (what this PC can offer of the
@@ -520,14 +665,23 @@ app/
                           blocks, the order the caret meets them in),
                           EditorDocument.Editing (every edit that changes
                           a note's shape, BlockTarget, DropTarget, and
-                          RichText's typing shortcuts). Its views:
+                          RichText's typing shortcuts),
+                          EditorDocument.Tables (a table's rows and
+                          columns: added, moved, removed, made text),
+                          TableGeometry (how wide each column is:
+                          arithmetic). Its views:
                           EditorTheme (fonts, sizes, a block's text
                           as inlines and read back), BlockTextBox (one
                           block's text while it is typed in), BlockViews
-                          (a view for each kind of block), BlockEditorView
-                          (the page), BlockEditorController (the document,
-                          the selection; .Typing.cs: editing and keys;
-                          .Actions.cs: block actions, clipboard, pictures;
+                          (a view for each kind of block), TableBlockView
+                          (a table: TableGridView makes a view for each
+                          cell in sight, TableCellView), BlockEditorView
+                          (the page, for a pane or for a card on a
+                          whiteboard: EditorSetting), BlockEditorController
+                          (the document, the selection; .Typing.cs: editing
+                          and keys; .Tables.cs: the table menu and what it
+                          does; .Actions.cs: block actions, clipboard,
+                          pictures;
                           BlockEditorView.Mouse.cs: the handle and drags),
                           EditorAutomation (what UI Automation sees of it)
     Boards/               a todo list. What is decided, with no view in it:
@@ -624,7 +778,11 @@ tools/e2e/                make-fixture, launch, capture, ui (UI Automation
                           (pictures, light and dark), look-panes (pictures
                           of panes being dragged, with the REAL mouse),
                           look-emoji (pictures of the panel emoji are
-                          chosen from, and of an emoji typed in a note)
+                          chosen from, and of an emoji typed in a note),
+                          check-pdf and check-whiteboard (the scripted
+                          checks of a PDF and of a whiteboard),
+                          look-whiteboard (pictures of a whiteboard, a PDF
+                          and a table)
 tools/publish.ps1         a GitHub release from the packages: checks, a
                           draft, the files and the feed, then published,
                           and the feed read back from where copies read
@@ -647,6 +805,9 @@ Swift tree to C# tree (`macos/Sources/HeraclesApp/` to `app/Heracles/`):
 | `NoteDetailView.swift`, `EditorCoordinator.swift` | `Notes/` |
 | `Editor/*` | `Editor/` (file for file) |
 | `Emoji/*` | `Emoji/` (file for file; `EmojiPickerController.swift` is `EmojiPicker.cs`) |
+| `Editor/*Table*`, `TableGeometry.swift` | `Editor/` (`TableBlockView.cs`, `EditorDocument.Tables.cs`, `BlockEditorController.Tables.cs`, `TableGeometry.cs`) |
+| `PDF*.swift`, `Workspace+PDF.swift` | `Pdf/`, `Workspaces/Workspace.Pdf.cs` (PDFKit is PDFium here: see Decisions) |
+| `Whiteboard/*`, `Workspace+Whiteboard.swift` | `Whiteboard/` (file for file, but `BoardHistory`, `BoardInk` and `BoardSnap` are in `BoardGeometry.cs`, and `WhiteboardCanvasView.swift` is `BoardViews.cs` and `BoardSurface.cs`), `Workspaces/Workspace.Whiteboard.cs` |
 | `BoardView.swift`, `TaskDetailView.swift`, `TaskSupport.swift` | `Boards/` |
 | `Navigation.swift` | `Model/Navigation.cs` |
 | `Updates.swift` (over Sparkle) | `Updates/` (the app's own: see Decisions) |
@@ -694,7 +855,8 @@ Things that bite on this machine:
   `target\release\heracles_core.dll` for `Users\`. The package step
   would have refused the build; nothing went out with a path in it.
 - Python is not installed (the name opens the Store). Shell one-liners
-  that want it use `sed`, or PowerShell.
+  that want it use `sed`, or PowerShell. **`perl` is Git Bash's**: it is
+  there in the Bash tool and is not on PowerShell's path.
 - **Never pipe the output of something that leaves a process running**
   unless that process was started through the shell: a child started with
   inherited handles keeps the pipe open and the caller hangs until it exits.
@@ -768,28 +930,33 @@ tools\e2e\launch.ps1 -Again --new-window   # a second copy while one runs: it ha
 tools\e2e\capture.ps1                 # PNG of every Heracles window -> build\e2e\shots
 tools\e2e\ui.ps1 tree                 # also: find, invoke, expand, select, setvalue, focus, scroll, click, clickat, drag, keys, text
 tools\e2e\check-shell.ps1             # the scripted check of the window: 35 checks, exit code = failures
-tools\e2e\check-editor.ps1            # the scripted check of writing in a note: 20 checks
+tools\e2e\check-editor.ps1            # the scripted check of writing in a note, a table's cells among it: 27 checks
 tools\e2e\check-boards.ps1            # the scripted check of a board and a task: 39 checks
-tools\e2e\check-transfer.ps1          # the scripted check of File > Import and Export, through the system's dialogs: 10 checks
+tools\e2e\check-transfer.ps1          # the scripted check of File > Import and Export, through the system's dialogs, a CSV file among them: 13 checks
+tools\e2e\check-pdf.ps1               # the scripted check of a PDF: its pages, the bar, Find, a page of its text, written out and brought back in: 32 checks
+tools\e2e\check-whiteboard.ps1        # the scripted check of a whiteboard: its things, the bar, a card made and typed in, the menus, two panes, written out, kept: 41 checks
 tools\e2e\make-fixture.ps1 -Legacy    # a library folder holding only the Electron app's library, to be imported
 tools\e2e\check-legacy.ps1            # the scripted check of the first start on an Electron library: 20 checks
-tools\e2e\check-disc.ps1              # a packaged disc image, opened as a drive, and the app started from it: 23 checks (-Arch x64 for the other one)
+tools\e2e\check-disc.ps1              # a packaged disc image, opened as a drive, and the app started from it, a PDF and a whiteboard shown: 26 checks (-Arch x64 for the other one)
 tools\e2e\check-installer.ps1         # a packaged installer run for real: installed, started, its folder replaced as an update does, removed again (-Arch x64; -Keep keeps its logs). REFUSES when Heracles is installed for this account
 tools\e2e\check-update.ps1            # a whole update rehearsed from a package, with nothing real in it, and the two that must be refused: 31 checks, about a minute on this PC now, six when it was first written (-Arch x64; -Look for pictures; -Theme light)
 tools\e2e\check-published-update.ps1  # AFTER a release: an old-looking copy with the real key takes the published update from GitHub: 11 checks (-Arch x64)
-tools\e2e\check-input.ps1             # REAL mouse and keyboard, for two minutes: typing, keys, clicks, right-clicks (the menu on text, an emoji from the panel), drags (cards, tabs, panes, the sidebar's rows). 41 checks. Hands off while it runs
+tools\e2e\check-input.ps1             # REAL mouse and keyboard, for three minutes: typing, keys, clicks, right-clicks (the menu on text, an emoji from the panel), drags (cards, tabs, panes, the sidebar's rows), a whiteboard (select, move, type in a card, draw, the wheel, a note dragged onto it), a table's cells. 65 checks. Hands off while it runs
 tools\e2e\check-github.ps1            # a packaged build's GitHub board, with nobody signing in: a test run says why it does not connect, a trial run is given a code by GitHub itself. 17 checks, needs the network (-Arch x64)
 tools\e2e\look-editor.ps1             # pictures of a note of every kind of block, dark and light -> build\e2e\shots\editor-*.png
 tools\e2e\look-boards.ps1             # pictures of a board and of a task, dark and light -> build\e2e\shots\board-*.png, task-*.png
 tools\e2e\look-panes.ps1              # pictures of panes in a row, of one HELD over where it would land (the tint), and let go, dark and light -> build\e2e\shots\panes-*.png. REAL mouse, a minute: hands off
 tools\e2e\look-emoji.ps1              # pictures of the panel emoji are chosen from (for an icon, a word typed and a skin tone, one picture's tones, the flags) and of an emoji typed in a note, dark and light -> build\e2e\shots\emoji-*.png. No mouse, no keys
+tools\e2e\look-whiteboard.ps1         # pictures of a whiteboard, of a PDF and of a table, dark and light -> build\e2e\shots\whiteboard-*.png, pdf-*.png, table-*.png. No mouse, no keys
 tools\e2e\launch.ps1 --e2e-seed --theme-light   # the app in light (or --theme-dark) whatever Windows is set to
 ```
 
 **Run `tools\e2e\check-shell.ps1` after any change to the window,
 `tools\e2e\check-editor.ps1` after any change to the editor or to how a
-note is shown or saved, and `tools\e2e\check-boards.ps1` after any change
-to a board, a task or reminders.** The second opens a note, writes in a
+note is shown or saved, `tools\e2e\check-boards.ps1` after any change
+to a board, a task or reminders, `tools\e2e\check-pdf.ps1` after any
+change to PDFs, and `tools\e2e\check-whiteboard.ps1` after any change to
+whiteboards (and `check-editor.ps1` too: a card's text is the editor).** The second opens a note, writes in a
 block by automation ("set value"), uses the Format and Edit menus, ticks a
 task, watches a second pane follow, restarts the app to see the words kept,
 and tries to change a note in the trash. The third adds, renames, moves and
@@ -862,8 +1029,12 @@ New checks use the helpers in `tools\e2e\ui-check.ps1` (`Test-Ui`,
 
 App arguments: a `heracles://` link, `--new-window`, `--e2e-seed` (a
 testing aid that does nothing unless `HERACLES_DATA_DIR` is set and the
-library is empty; among its notes are "Every kind of block" and the todo
-list "Packing", a board with cards of every sort),
+library is empty; among its notes are "Every kind of block", which has a
+table in it, the todo list "Packing", a board with cards of every sort,
+the PDF "Ferry timetable", three pages drawn for the purpose, and the
+whiteboard "Harbour board", with one of each kind of thing on it, each
+under an id of its own: `seed-shape`, `seed-card`, `seed-sticky`,
+`seed-link`, `seed-arrow`, `seed-ink`),
 `--theme-light` or `--theme-dark` (a testing aid: the theme, whatever
 Windows is set to), `--updater-feed <address>` (the feed to read, taken
 only in a run on a test library: the everyday app takes no feed from the
@@ -951,6 +1122,47 @@ looking at (one showed Quick Open white on white in dark mode).
   `ImportSummaryRepair:<n>`, `ImportSummaryOk`. Menu
   items go by name (`ui.ps1 expand -Name View`, then `invoke -Name 'Split
   Right'`).
+- Automation ids of a table, in a note: `Table:<blockId>` (what its cells
+  are in), each cell a `Block:<blockId>` like any block with text (item
+  status `cell` or `header cell`; **every cell is in the tree, though
+  only those in sight have views**), `TableAddRow:<blockId>` and
+  `TableAddColumn:<blockId>` (there only while the pointer is over the
+  table or the caret is in it: `focus` a cell first). The table menu is
+  three deep: `expand -Name Format`, `expand -Name Table`, then `invoke
+  -Name 'Delete Row'`.
+- Of a PDF: `PdfPages:<leafId>` (a Document named "PDF, 3 pages"; its
+  item status is where the reader is, `page 2 of 3, 124%`, with `,
+  fitted to the width` and `, found on page 2` when they hold),
+  `PdfBar`, `PdfThumbnailsToggle`, `PdfPage` (a text box: set its value
+  **and then focus something else**, which is when a number is gone to),
+  `PdfPageCount`, `PdfZoomOut`, `PdfZoomIn`, `PdfFitWidth`, `PdfMakePage`
+  (the page it makes is named for the PDF with " (text)" after: the
+  core's words), `PdfFind` (a text box; its item status is `2 of 3`,
+  `finding` or `not found`), `PdfFindNext`, `PdfFindPrevious`,
+  `PdfThumbnails` and `PdfThumbnail:<n>` (`select` one), and for a PDF
+  that cannot be shown `PdfMissing`, or `PdfLocked` with `PdfPassword`,
+  `PdfUnlock` and `PdfWrongPassword`. The foot of the sidebar while PDFs
+  come in: `SidebarImporting`. Menu items: `ExportPdf`, `MakePageOfPdf`,
+  `FindInPdf`.
+- Of a whiteboard: `Whiteboard:<leafId>` (a Pane named "Whiteboard"; its
+  item status is `6 things, 1 selected, typing in a card, select, 100%`,
+  with only the parts that hold; **`invoke` is a click in the middle of
+  what is in view**, which with a tool in hand makes its thing there),
+  `BoardThing:<thingId>` for each thing (named `Card`, `Sticky note`,
+  `Rectangle`, `Ellipse`, `Diamond`, `Arrow`, `Drawing`, or for a link
+  the name of its note; item status `selected` or `typing`; **`invoke`
+  is a double-click on it**: a card is typed in, a link's note opens,
+  anything else is selected). A card's text is `Block:<blockId>` within
+  its `BoardThing:`, as in a note. The bar: `BoardTool:<name>` (`select`,
+  `card`, `sticky`, `shape.rectangle`, `shape.ellipse`, `shape.diamond`,
+  `arrow`, `pen`; item status `chosen`), `BoardColour` (item status the
+  colour that is made next, `yellow`; `invoke` brings up its menu, whose
+  items are `BoardColour:<name>` and `BoardColour:none`), `BoardZoomOut`,
+  `BoardZoom` (named "Zoom"; its item status is `100%`), `BoardZoomIn`,
+  `BoardZoomFit`. Menus: `Whiteboard` (its tools are `BoardMenuTool:<name>`,
+  the rest go by name), `NewWhiteboard`, `ExportWhiteboardPdf`,
+  `ExportWhiteboardPng`. **Nothing here moves, sizes or draws**: those
+  are the mouse's, and `check-input.ps1` does them.
 - Automation ids of a board: `Board:<leafId>`, `Column:<columnId>` (named
   by the column; its item status is `2 cards`), `ColumnName:<columnId>`
   (a text box: the name is changed where it is), `ColumnMenu:<columnId>`
@@ -1623,17 +1835,126 @@ rules, the Mica backdrop problem, and everything about the RDP control.
   needs, since the panel is a window of its own) has a blank band at its
   top for that reason. Not looked into.
 
+- **A press on a sidebar row opened its note, and so took away what the
+  note was being dragged to** (found 2026-12-13 by the first real drag
+  of a note onto a whiteboard, in `check-input.ps1`). A row of a list is
+  chosen as the button goes down, choosing a row opens its note, and the
+  note opened in the pane the board was in. The link was then made on
+  nothing. Rows that can be picked up are now chosen as the button comes
+  up (`SidebarView`: the press is taken on its way down and the row holds
+  the mouse; `Choose` does what the list would have). The arrow that
+  folds a row is a button of its own and is left alone. Dragging notes
+  about the sidebar no longer opens the one dragged, which is the Mac's
+  way too.
+- **A check that aims at the middle of a thing aims at nothing when the
+  thing is half out of its pane.** An element partly scrolled away is not
+  "off screen", and its rectangle is the whole of it. The wheel turned
+  "over a shape" of a whiteboard at 46 % was turned over the bar above
+  the board, and "Ctrl with the wheel zooms" failed with the app in the
+  right. Aim at what is always wholly there (the board itself).
+- **A value set by automation in a box that goes somewhere at Enter is
+  gone to when the keyboard leaves** (a PDF's page number), since setting
+  it puts the keyboard in the box (see above) and nothing presses Enter.
+  A check sets the value and then focuses something else.
+- **PDFium: what has to stay true** (`app\Heracles\Pdf`).
+  - **Every call into it is made holding `Pdfium.Gate`.** The library is
+    not safe to use from two threads, and PDFs are read off the thread
+    that draws (an import, a search for a word).
+  - **A PDF is read through a file the app opens itself**
+    (`FPDF_LoadCustomDocument`), a piece at a time as the library asks,
+    not by a path handed over and not whole into memory. It is opened so
+    that it can still be deleted: a note whose PDF is on show can be
+    deleted for good.
+  - **A project whose assembly is named `pdfium` cannot call it**: the
+    name is looked for and found in the assembly, not in `pdfium.dll`
+    ("entry point not found"). The spike was renamed.
+  - **Each package carries the library for its own processor**: the
+    NuGet package puts the right `pdfium.dll` beside the program, and
+    the package step refuses a build without it. `check-disc.ps1` shows
+    a PDF from the disc for that reason, for each processor: the wrong
+    one, or none, and there would be no pages.
+  - **It runs no code from a PDF**: this build has no JavaScript engine
+    and no XFA. If the package is ever changed for one that has
+    (`bblanchon.PDFium.Win32` has variants with V8), that stops being so.
+  - A PDF that asks for a password to open is kept without its text (the
+    core is told it has none), and one that forbids copying is searched
+    but not copied from, made a page of, or written out as Markdown. The
+    tests' locked PDFs are made by hand, with the old 40-bit cipher, in
+    `PdfSamples.cs`: nothing here can write an encrypted PDF.
+- **A table of ten thousand cells** (the core's limit for a sheet) is
+  what the table's view was built round. A view for every cell took
+  seconds; `TableGridView` works out where every cell is by arithmetic
+  and makes views for those in sight and a little beyond, as the page is
+  scrolled (`BlockEditorView.ViewportMoved`). What a cell measures is
+  kept by the text it had. Writing the note out was 106 ms, nearly all of
+  it making JSON for cells that had not changed: a cell's JSON is kept
+  until the cell changes (`Block.Written`, and the text of it,
+  `JsonObject.KeptText`). Measured built for release on this PC: 537 ms
+  to open, 131 ms for the first save and 7 ms for each after, 9 ms a
+  letter, 5 ms a Tab, 17 ms to add a row. In a card on a whiteboard,
+  which nothing scrolls, a table has a view for every cell.
+- **A whiteboard: what has to stay true** (`app\Heracles\Whiteboard`).
+  - **The document is the truth, and a board never changes**: every edit
+    gives another (`BoardDocument` is immutable where the Mac's is a
+    value changed in place), which is what lets the steps to undo be the
+    boards there were. A view is kept from one change to the next by its
+    thing's id, so the editor of a card being typed in is never thrown
+    away, and a card's blocks that are the same list are not looked at
+    again.
+  - **Nothing on a board takes the mouse but the card being typed in.**
+    Every view is passed over (`IsHitTestVisible` off) and the surface
+    answers for all of them, by arithmetic on the document
+    (`ItemAt`). A card is switched on when its typing begins and off when
+    it ends. **Left on, a card would take clicks meant for the board;
+    left off, the card being typed in could not be clicked in.**
+  - **A key pressed in a card's text reaches the board on its way up**
+    (a letter is not "handled" by a text box: its text is). The surface
+    acts on a key only when it has the keyboard itself
+    (`IsKeyboardFocused`), or typing "p" in a card would pick up the pen.
+  - **A card hears that its text grew from the layout itself**: its page
+    is its child, and a child whose wanted size has changed says so to
+    its parent (`OnChildDesiredSizeChanged`), which is when the board
+    works out again where everything is. Nothing is told by the editor.
+  - **What floats over a card's text is put in a panel over the board
+    that is not zoomed** (`BoardSurface.Floating`): the slash menu. The
+    page of a card is no bigger than its text, is zoomed with the board,
+    and is under whatever is in front of the card. The menu is taken
+    back into the page when it closes and when the card goes.
+  - **The Edit menu's own commands reach a board by bindings on the
+    surface**, which answer only while no card is being typed in. A
+    binding's "do it" is only ever called when its own "can it" said
+    yes, so the second of the two guards there is the framework's
+    already (breaking it on purpose failed no test).
+  - **The dots are one dot, laid like tiles** (a brush whose tile is
+    moved and sized as the board is): thousands of dots drawn one by one
+    would be drawn again at every move of the canvas.
+  - **A board is exported from what its views drew**
+    (`VisualTreeHelper.GetDrawing`, down the tree), not from the screen:
+    so the zoom and the place do not matter, what is out of sight is in
+    it, and the selection, which is another view's, is not.
+- **The Mac's own test of kept files failed on Windows** as written
+  (`core/tests/files.rs`): it joined the parts of a path with the
+  system's separator and compared with a forward slash. See "For the Mac
+  repository", 4.
+
 ## For the Mac repository
 
 Core changes made here that the Mac repository can take. Each is portable:
 the core's own tests pass with it on Windows, and nothing is behind a
 Windows-only switch except where a comment says so.
 
-As of 2026-12-11 the core here is the Mac's at `a5fb61d` (its 0.5.4)
-plus changes 2 and 3 below, which the Mac has still to take. Nothing else
-differs: `core/src/ffi.rs`, `model.rs` and `store/tasks.rs` are the only
-files that are not the Mac's byte for byte, and `core/uniffi.toml` is
-only here. (How the Mac's core is brought over is at the top of this
+As of 2026-12-13 the core here is the Mac's at `05fea4b` (three commits
+past its 0.6.0) plus changes 2, 3 and 4 below, which the Mac has still
+to take. Nothing else differs: `core/src/ffi.rs`, `model.rs`,
+`store/tasks.rs` and `core/tests/files.rs` are the only files that are
+not the Mac's byte for byte, and `core/uniffi.toml` is only here. **The
+Mac's 0.6.0 touched two of the three merged files** (`ffi.rs`, for the
+PDF calls, and `model.rs`): each merged with `git merge-file`, with one
+line of `ffi.rs` to settle by hand (the list of what it uses from
+`model`). `Cargo.lock` is this repository's own (its workspace has the
+one member, the Mac's has its bindings generator too): the two new
+crates, `miniz_oxide` and `roxmltree`, were merged into it, not copied
+over it. (Before that the core was the Mac's at `a5fb61d`, its 0.5.4.) (How the Mac's core is brought over is at the top of this
 file. Before 2026-12-02 the core was the Mac's at `91076bf`, and from
 then to 2026-12-11 at `9551e24`, its 0.5.2: the Mac's 0.5.3 changed
 nothing in the core.) **The Mac's 0.5.4 added the list of emoji and
@@ -1667,6 +1988,12 @@ arrives with the Mac's core.
    title, labels and "closed" are changed on GitHub and not behind its
    back (`is_card`); the core's own test for it caught the miss.
 3. `core/uniffi.toml` is new and only read by the C# generator.
+4. **`core/tests/files.rs`, one helper** (2026-12-13). `kept_files` lists
+   the files under the library's `files` folder by their paths from it,
+   and joined a path's parts with the system's separator, which on
+   Windows is a backslash where the test expects `ab/abcd…`. It joins
+   them with a forward slash now. The store itself was right; only the
+   test's helper was not portable.
 
 ## Parity with the Mac app
 
@@ -1829,6 +2156,74 @@ list is made in the Mac's repository); and warming the catalog at start
 on another thread (here it takes a twentieth of a second, the library
 that draws emoji is not safe on two threads, and the first note drawn
 asks for it anyway).
+
+From the Mac's 0.6.0 (built 2026-12-13, in 0.6.0):
+
+- [x] Tables in a note: `/table` and Format ▸ Table ▸ Insert Table; a
+      cell's text with every mark; Tab, Shift+Tab, Enter and the arrow
+      keys; the table menu, in the menu bar and on a right-click in a
+      cell; a column's edge dragged; the two buttons that add a row and
+      a column; a table wider than the page scrolled sideways; a table
+      copied alone as cells for a spreadsheet (the Mac's tests of the
+      model, the keys, the menu and the view, carried over, with real
+      views in no window; `check-editor.ps1` in the real window by
+      automation; **a real click in a cell, typing, Tab, Shift+Tab, Tab
+      past the last cell and Enter**, in `check-input.ps1`; looked at in
+      dark and in light. **A column's edge has not been dragged by a
+      mouse, the sideways scroll has not been turned, and the menu has
+      not been brought up by a right-click in a cell**)
+- [x] Word, Excel and CSV files imported, with Markdown and HTML, and
+      tables in HTML and Markdown in and out (the core's own tests,
+      which are the Mac's and pass here; a CSV file through the system's
+      dialog and out again as a Markdown table, `check-transfer.ps1`.
+      **No Word or Excel file but those the core's tests make has been
+      read**)
+- [x] Files dropped on the sidebar are imported where they are let go
+      (where they land, in tests of the rule; what the sidebar does with
+      a drag of files, by calling what the drop calls. **No file has
+      been dragged from Explorer**: see "Not verified")
+- [x] PDFs kept whole: imported off the thread that draws, with what is
+      coming in named at the foot of the sidebar; shown as their own
+      pages, to scroll, zoom, select and copy from; the bar (thumbnails,
+      the page, the zoom, Find); Edit ▸ Find in PDF…; File ▸ Export PDF…;
+      Note ▸ Make a Page of Its Text; search by the words in one; a PDF
+      that wants a password, and one that forbids copying (the Mac's
+      tests carried over, the PDFs made here; `check-pdf.ps1` in the real
+      window by automation, where a PDF was written out byte for byte
+      and brought back in; looked at in dark and in light. **Text has
+      not been selected on a page by a real mouse, a link has not been
+      clicked, and no PDF but those made here has been opened**)
+- [x] Whiteboards: a canvas with no edge, panned and zoomed; cards
+      holding the real editor, and sticky notes; links to notes; shapes
+      in nine colours; arrows that stay joined; a pen; select, move,
+      size, line up, group, order, copy, paste, duplicate, a hundred
+      steps of undo; the bar and the Whiteboard menu; View's four zooms;
+      export as a PDF, its text as text, and as a PNG; search by the
+      words on one; a picture or text pasted, and a picture file dropped,
+      arriving in a card (the Mac's tests carried over, 194 of them,
+      with real views in no window; twelve of its rules broken on
+      purpose, eleven caught and the twelfth a guard the framework makes
+      for itself; `check-whiteboard.ps1` in the real window by
+      automation; **and by a real mouse and keyboard in
+      `check-input.ps1`**: a click that selects, a drag that moves with
+      the arrow following, Ctrl+Z, a double-click into a card and typing,
+      Esc, a letter for a tool, a rectangle dragged out, Delete, a stroke
+      of the pen, a note dragged from the sidebar onto the board, the
+      wheel, and Ctrl with the wheel. Looked at in dark and in light.
+      **Never by a mouse: sizing by a handle, a box dragged round
+      things, an arrow drawn from one thing to another, Alt with a drag,
+      Space with a drag, the wheel pressed, lining up, a picture file
+      dropped. Nobody has used one**)
+- [x] The Mac's fix, which this app did not need, and the one thing
+      brought over with it (see Decisions)
+- [x] The library folded into its database file as the app quits and
+      when it is opened: the Mac's, from after its 0.6.0 (the core's
+      tests, and the Mac's test of quitting. This app closed its library
+      at exit already, so the fault was not here: after File ▸ Exit no
+      log file is left beside the fixture's database)
+
+Not brought over from 0.6.0, on purpose: see the end of its Decisions
+entry.
 
 What the Mac's 0.5.0 lists that was here already, having come from here:
 columns renamed and moved, a task in a window of its own, New Window,
@@ -2116,6 +2511,66 @@ swaps in the text box and puts the caret where the click was.
 
 ## Not verified
 
+- **A whiteboard under a person's hand (0.6.0).** A script has used one
+  with a real mouse and keyboard (`check-input.ps1`: what is listed
+  under "Parity"), and it was looked at in pictures. Nobody has used
+  one. Never done by any mouse: a thing sized by a handle; a box
+  dragged round several things; an arrow drawn from one thing to
+  another, and an arrow's end dragged onto a thing; Alt with a drag, for
+  a copy; things seen to line up, and the line that shows it; Space
+  with a drag, and a drag with the wheel pressed; the colours' menu; a
+  double-click on a link; a picture file dropped from Explorer. Never
+  done at all: Copy, Cut and Paste on a board through the real
+  clipboard (the tests give each board a clipboard of their own, and no
+  check touches the owner's); a screenshot pasted; the same board in
+  two windows; touch, a pen, a pinch on a touchpad; any display scaling
+  but this PC's; a board with hundreds of things on a screen (one of
+  750 was timed with its views laid out and not drawn: "Known faults"
+  has the figures).
+- **A board written out as a PDF and opened by anything else.** The PDF
+  is made by PDFium and has been read back by PDFium, which found its
+  page the right size, its words as text and its shapes where they
+  should be. **No other reader has opened one**: not Edge, not Acrobat,
+  not the Mac's Preview. The picture (PNG) has been read back by
+  Windows' own decoder.
+- **PDFs from anywhere but here.** Every PDF the app has read was made
+  by its own writer, or by hand in the tests (the locked ones). None
+  came from a scanner, a browser, Word or a printer driver: odd fonts,
+  pages turned on their side, text that runs right to left, forms, and
+  files of hundreds of megabytes are all untried. How long a PDF of a
+  thousand pages takes to read was not timed here (the Mac's notes time
+  its own reader, which is another library).
+- **A PDF under a real mouse**: text selected on a page and copied, a
+  link clicked, the wheel turned over the pages and over the
+  thumbnails, Ctrl+F and Enter in the Find field, a password typed for
+  a locked PDF. The methods the mouse calls are tested; the mouse has
+  not called them.
+- **Word and Excel files from Word and Excel.** The core's tests make
+  the files they read. No document a person wrote has been imported.
+- **Files dragged from Explorer onto the sidebar.** Where they land is
+  tested as a rule, and the sidebar's part by calling what a drop calls.
+  No real drag of a file has been made (a check would have to start it
+  in Explorer). A PDF dropped there is imported off to the side like
+  any other: also only tested.
+- **A table under a real mouse**: a column's edge dragged, a wide table
+  scrolled sideways, the menu on a right-click in a cell, the two
+  buttons clicked. And a table pasted from a real spreadsheet or a web
+  page through the real clipboard.
+- **PDFium on anything but this PC**: the x64 library has run under
+  emulation only, like everything x64 here, and neither has run on
+  Windows 10. What Defender, or a company's rules, make of an unsigned
+  `pdfium.dll` beside an unsigned program has not been seen.
+- **A real library taken to the new form (0.6.0).** The core adds what
+  PDFs and whiteboards need the first time 0.6.0 opens a library, and a
+  version before it will then refuse the library. That has run on test
+  libraries only. The owner's own library takes it at the first start
+  of 0.6.0. What an older copy then says was seen (2026-12-13): the
+  released 0.5.4, started on a library 0.6.0 had opened, shows "this
+  library was written by a newer version of Heracles (schema 4, this
+  build knows 2)" and opens nothing.
+- **The installers of 0.6.0 were not run**: four releases now (see
+  below). What is new in the folder an installer carries is
+  `pdfium.dll` and `Licenses\PDFium.txt`.
 - **The panel of emoji under a person's hand (0.5.4).** A script has
   used it with a real keyboard and mouse (`check-input.ps1`: a
   right-click on text, quick and held, Insert Emoji…, a word typed in
@@ -2403,6 +2858,38 @@ Found and not yet fixed. Each is small; none loses data.
 
 - The sidebar has no keyboard navigation of its own beyond the list's
   (no left and right to fold and unfold).
+- **A whiteboard's colours do not follow Windows going from light to
+  dark while the board is open** (the paper, the cards, the shapes):
+  each view draws in the colours there were when it was last drawn.
+  They are right when the board is next opened, or the thing next
+  changed.
+- **A whiteboard written out as a PDF is large for what it holds**: each
+  font its text is in goes into the file whole, a megabyte or so apiece.
+  Emoji in it, and text in the big fonts of East Asian scripts, are
+  outlines and cannot be selected. Nothing in a PDF is cut off where
+  the board cuts it off (a table wider than its card runs on).
+- A whiteboard has no scroll bars, the wheel moves it across only with
+  Shift held, and a sideways swipe on a touchpad does nothing. Touch
+  and a pen are taken as a mouse.
+- Nothing comes up on a right-click on a whiteboard: order, grouping
+  and an arrow's heads are in the Whiteboard menu.
+- The pointer does not change over a selected thing's handles.
+- A card on a whiteboard has no shadow, and emoji in the card being
+  typed in are outlines, as in a page.
+- How big a whiteboard can grow before it drags is not known for a
+  screen. With its views laid out and not drawn, one of 200 cards, 50
+  arrows and 500 strokes (385 KB) opened in 1.2 s, was written in 17 ms
+  and kept by the core in 3, and a step of a drag and a letter typed in
+  a card each took about a millisecond (built for release, this PC:
+  `WhiteboardLimitTests`).
+- A locked PDF's password is asked for every time the PDF is opened,
+  and kept nowhere. Nothing of a PDF can be printed from the app.
+- While a whiteboard is in the pane with the keyboard, Ctrl+D copies
+  what is selected on it, and the note itself is duplicated from the
+  Note menu only. As on the Mac.
+- A page made of a PDF's text is named for the PDF with " (text)" after
+  it, and has a paragraph for each of the PDF's pages: the core's
+  doing, on the Mac too.
 - A `file://` picture URL written with two slashes before a drive
   (`file://C:/x.png`) is read as naming another machine and the picture is
   left as written, not imported.
@@ -2492,10 +2979,75 @@ package and check everything again, since the build number is the commit
 count. The status a session is shown when it starts says nothing of what
 is on GitHub.
 
+**0.6.0 (2026-12-13): tables, PDFs kept whole, whiteboards, and Word,
+Excel and CSV files imported: the Mac's 0.6.0.** On the owner's word
+(quoted under Decisions). What changed, all of it in this one commit:
+
+- **The core is the Mac's at `05fea4b`**, merged as the top of this file
+  says: tables in HTML and Markdown, `core/src/formats` (Word, Excel,
+  CSV), `store/files.rs` (a PDF kept whole, and its words), whiteboards
+  as a kind of note, and two changes of form. **A library that 0.6.0
+  has opened is refused by any earlier version**, as at 0.3.2. That
+  commit is three past the Mac's 0.6.0: it has the Mac's fix to the
+  database file, which is in no release of the Mac's yet and was taken
+  because it is small and also mends a run that ended badly (see
+  "Parity").
+- **Tables** (`Editor\*Table*`, and through the editor's other files).
+- **Imports**: the dialog offers what the core reads, files dropped on
+  the sidebar land where they are let go, a PDF comes in off the thread
+  that draws.
+- **PDFs** (`app\Heracles\Pdf`, `Workspace.Pdf.cs`), on PDFium: **a new
+  dependency, and Claude's call** (see Decisions).
+- **Whiteboards** (`app\Heracles\Whiteboard`, `Workspace.Whiteboard.cs`),
+  and the editor taught to live in a card (`EditorSetting.Card`).
+- **The sidebar chooses a row when the button comes up** (see "Found on
+  Windows").
+- The menus: File ▸ New Whiteboard, Export PDF…, Export Whiteboard as
+  PDF… and as PNG…; Edit ▸ Find in PDF…, and Undo and Redo for a board;
+  Note ▸ Make a Page of Its Text; Format ▸ Table; a Whiteboard menu;
+  View's four zooms.
+- `tools\build.ps1`: a package must hold `pdfium.dll` and
+  `Licenses\PDFium.txt`.
+- Checks: `check-pdf.ps1` (new, 32), `check-whiteboard.ps1` (new, 41),
+  `look-whiteboard.ps1` (new), `check-editor.ps1` (27, a table),
+  `check-transfer.ps1` (13, a CSV file), `check-disc.ps1` (26, a PDF and
+  a whiteboard from the disc), `check-input.ps1` (65: a whiteboard and
+  a table under the real mouse and keyboard), and `ui.ps1` gained
+  `wheel`, and `dragto` a place to begin from.
+- `VERSION` is 0.6.0. The README, release notes for 0.6.0, these notes.
+
+How it was checked before this commit, all on the ARM64 dev PC:
+
+- 574 Rust tests and 1,449 app tests pass (2 more are skipped unless
+  asked for, as before), with no warnings. 454 of the app's are new:
+  tables 88, PDFs 60 or so, whiteboards 194, the rest the sidebar, the
+  imports and the editor in a card. Twelve rules of the whiteboard were
+  broken on purpose, one each, after its tests had passed at their
+  first run: eleven were caught, and the twelfth is a guard the
+  framework already makes.
+- On the dev build, against the fixture, by automation: `check-shell`
+  35, `check-editor` 27, `check-boards` 39, `check-transfer` 13,
+  `check-legacy` 20, `check-pdf` 32, `check-whiteboard` 41.
+- **`check-input` 65, with the real mouse and keyboard** (run four times
+  that day, about three minutes each, on the test window). Its first run
+  on a whiteboard found the sidebar's fault; two more failures were the
+  check's own (see "Found on Windows").
+- **Looked at** (`look-whiteboard.ps1`, dark and light, twelve pictures):
+  a whiteboard, one with a thing selected, the colours' menu, a PDF, a
+  PDF with its thumbnails and a word found, and a table. One thing was
+  put right by looking: the bar's rectangle was drawn as an oval.
+- Not done: see "Not verified" (nobody has used a whiteboard; no PDF or
+  Word file from anywhere else; no other reader has opened a PDF this
+  app wrote; the installers were not run).
+
+**The release of 0.6.0 is made from this commit**, once it is pushed:
+how it went is at the very end of these notes ("0.6.0"), written in the
+commit after.
+
 **0.5.4 (2026-12-11): every emoji, the Mac's 0.5.4, and from now on the
 Mac's version number.** On the owner's word (quoted under Decisions, with
-what he answered when asked which number). **The latest release is
-0.5.4**:
+what he answered when asked which number). **The release before 0.6.0
+was 0.5.4**:
 https://github.com/tacticalbadger/Heracles-Windows/releases/tag/v0.5.4,
 the tag `v0.5.4` at commit `2492ed4`, build 59, with an installer, a disc
 image and an update archive for each processor, `update-feed.json` and

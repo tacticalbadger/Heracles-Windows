@@ -11,6 +11,12 @@ namespace Heracles.Editor;
 internal sealed record BlockMenuItem(string Title, Action? Run = null, IReadOnlyList<BlockMenuItem>? Inside = null)
 {
     public static BlockMenuItem Line { get; } = new("");
+
+    /// <summary>False for an entry that is shown and cannot be chosen.</summary>
+    public bool IsEnabled { get; init; } = true;
+
+    /// <summary>True for an entry that says something is on.</summary>
+    public bool IsTicked { get; init; }
 }
 
 // Block actions, the menus, the clipboard, pictures, and what the mouse
@@ -175,6 +181,7 @@ internal sealed partial class BlockEditorController
         // Where the selection is now, as the menu opens: see ChooseEmoji.
         items.Add(new BlockMenuItem("Insert Emoji…", () => ChooseEmoji(id, start, end)));
         if (!isCode) items.Add(new BlockMenuItem("Copy Link to Block", () => CopyLinkToBlock(id)));
+        if (Document.CellPlaceOf(id) is not null) items.Add(new BlockMenuItem("Table", Inside: TableContextMenu()));
         return items;
     }
 
@@ -187,7 +194,8 @@ internal sealed partial class BlockEditorController
                 menu.Add(new Separator());
                 continue;
             }
-            var entry = new MenuItem { Header = item.Title };
+            // Under the Fluent theme a menu item shows its tick only when it can be ticked.
+            var entry = new MenuItem { Header = item.Title, IsEnabled = item.IsEnabled, IsCheckable = item.IsTicked, IsChecked = item.IsTicked };
             if (item.Run is { } run) entry.Click += (_, _) => run();
             if (item.Inside is { } inside) Fill(entry.Items, inside);
             menu.Add(entry);
@@ -266,8 +274,13 @@ internal sealed partial class BlockEditorController
         var blocks = selected.Select(Document.Block).OfType<Block>().ToList();
         if (blocks.Count == 0) return null;
         var data = new DataObject();
+        // A table alone is offered as a spreadsheet takes cells: lines with
+        // a tab between each cell and the next.
+        var lines = blocks is [{ Kind: BlockKind.Table } table]
+            ? EditorDocument.TabSeparated(table).Split('\n')
+            : [.. EditorDocument.Lines(blocks, "")];
         // For other apps, lines that end as Windows ends them.
-        data.SetData(DataFormats.UnicodeText, string.Join("\r\n", EditorDocument.Lines(blocks, "")));
+        data.SetData(DataFormats.UnicodeText, string.Join("\r\n", lines));
         data.SetData(ClipboardFormat, DocumentOf(blocks));
         return data;
     }
@@ -293,12 +306,45 @@ internal sealed partial class BlockEditorController
         return data;
     }
 
-    private static T? Read<T>(IDataObject data, string format) where T : class
+    internal static T? Read<T>(IDataObject data, string format) where T : class
     {
         // The system's clipboard can be busy, or hold something that will
         // not come out. Either way there is nothing to paste from it.
         try { return data.GetDataPresent(format) ? data.GetData(format) as T : null; }
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or OutOfMemoryException) { return null; }
+    }
+
+    /// <summary>
+    /// Whether a clipboard holds anything that pasting at the selection
+    /// would use: text, the editor's own blocks, a picture, or picture
+    /// files. In a code block only text counts, and in a table's cell text
+    /// and no picture.
+    ///
+    /// On the Mac this is what the Edit menu's Paste is asked, and with a
+    /// screenshot on the clipboard the answer used to be no. Here Paste was
+    /// never greyed out for what the clipboard holds, so that fault was
+    /// never here. This is the same rule, for <see cref="Paste"/> to
+    /// keep to.
+    /// </summary>
+    internal bool CanPaste(IDataObject? data, bool plainOnly = false)
+    {
+        if (!IsEditable || data is null) return false;
+        var hasText = data.GetDataPresent(DataFormats.UnicodeText);
+        var takesPictures = !plainOnly;
+        if (Selection is EditorSelection.InText(var id, _, _) && Document.Block(id) is { } block)
+        {
+            // Code takes text exactly as it is, and nothing else.
+            if (block.Kind == BlockKind.Code) return hasText;
+            // A cell holds text and nothing else.
+            if (block.Kind == BlockKind.TableCell) takesPictures = false;
+        }
+        if (plainOnly) return hasText;
+        if (hasText || data.GetDataPresent(ClipboardFormat) || data.GetDataPresent(DataFormats.Html) || data.GetDataPresent(DataFormats.Rtf))
+        {
+            return true;
+        }
+        if (!takesPictures) return false;
+        return data.GetDataPresent("PNG") || data.GetDataPresent(DataFormats.Bitmap) || ImageFiles(data).Count > 0;
     }
 
     /// <summary>
@@ -310,6 +356,9 @@ internal sealed partial class BlockEditorController
         if (!IsEditable || data is null) return false;
         var text = Read<string>(data, DataFormats.UnicodeText);
         var own = Read<string>(data, ClipboardFormat);
+        // A picture is not for a table's cell, which holds text: it would
+        // be kept in the library and shown nowhere.
+        var inCell = Selection is EditorSelection.InText(var cellId, _, _) && Document.Block(cellId)?.Kind == BlockKind.TableCell;
 
         // Code takes text exactly as it is.
         if (Selection is EditorSelection.InText(var codeId, _, _) && Document.Block(codeId)?.Kind == BlockKind.Code)
@@ -331,7 +380,7 @@ internal sealed partial class BlockEditorController
         if (!plainOnly && own is not null) blocks = BlocksFrom(own);
         var files = ImageFiles(data);
         var hasText = text is not null || data.GetDataPresent(DataFormats.Html) || data.GetDataPresent(DataFormats.Rtf);
-        if (blocks is null && (!hasText || files.Count > 0))
+        if (blocks is null && !inCell && (!hasText || files.Count > 0))
         {
             // A picture, or picture files copied in Explorer.
             blocks = ImageBlocks(files.Count > 0 ? ImagesIn(files) : ImagesOn(data));
@@ -412,12 +461,12 @@ internal sealed partial class BlockEditorController
     /// <summary>The kind of image a file is, by its name. Null when it is not one the editor takes.</summary>
     internal static string? ImageType(string path) => ImageTypes.GetValueOrDefault(Path.GetExtension(path));
 
-    private static List<string> ImageFiles(IDataObject data) =>
+    internal static List<string> ImageFiles(IDataObject data) =>
         [.. (Read<string[]>(data, DataFormats.FileDrop) ?? []).Where(file => ImageType(file) is not null)];
 
-    private sealed record Picture(byte[] Data, string Mime, string? Name);
+    internal sealed record Picture(byte[] Data, string Mime, string? Name);
 
-    private static List<Picture> ImagesIn(IEnumerable<string> files)
+    internal static List<Picture> ImagesIn(IEnumerable<string> files)
     {
         var pictures = new List<Picture>();
         foreach (var file in files)
@@ -438,7 +487,7 @@ internal sealed partial class BlockEditorController
     }
 
     /// <summary>A picture on a clipboard: as a PNG, or as Windows itself holds one.</summary>
-    private static List<Picture> ImagesOn(IDataObject data)
+    internal static List<Picture> ImagesOn(IDataObject data)
     {
         if (Read<Stream>(data, "PNG") is { } png)
         {
@@ -501,7 +550,8 @@ internal sealed partial class BlockEditorController
     {
         if (!IsEditable || Document.Block(blockId) is not { HasText: true } block) return false;
         var words = EditorTheme.Clean(text);
-        if (block.Kind != BlockKind.Code) words = words.Replace("\n", " ");
+        // A line break is part of code, and of a cell's text.
+        if (block.Kind is not (BlockKind.Code or BlockKind.TableCell)) words = words.Replace("\n", " ");
         return Edit((document, _) =>
         {
             document.Update(blockId, changed => changed.Text = new RichText(words));
@@ -527,6 +577,16 @@ internal sealed partial class BlockEditorController
             if (ancestor.Kind == BlockKind.Toggle && !ancestor.IsOpen) SetOpen(ancestor.Id, true);
         }
         Page.UpdateLayout();
+        if (block.Kind == BlockKind.TableCell && Page.TableHolding(block.Id) is { } table)
+        {
+            // A cell far across a wide table is brought into sight first.
+            table.Reveal(block.Id);
+            if (table.FrameOfCell(block.Id) is not { } cell) return false;
+            table.BringIntoView(Rect.Inflate(cell, 0, 80));
+            Page.UpdateLayout();
+            Page.Flash(block.Id);
+            return true;
+        }
         if (Page.BlockViewFor(block.Id) is not { } view || Page.FrameOf(block.Id) is null) return false;
         view.BringIntoView(new Rect(0, -80, view.RenderSize.Width, view.RenderSize.Height + 160));
         Page.Flash(block.Id);
@@ -599,7 +659,7 @@ internal sealed partial class BlockEditorController
     private string? BlockUnderDrag(Point onPage)
     {
         if (mouseAnchor is not { } anchor) return null;
-        var hovered = Page.BlockViewAt(onPage, nearest: true)?.Block.Id;
+        var hovered = Page.StopAt(onPage, nearest: true);
         if (hovered is null && Document.Stops is { Count: > 0 } stops && Document.Blocks.Count > 0)
         {
             // Past either end of the note, the selection runs to that end.

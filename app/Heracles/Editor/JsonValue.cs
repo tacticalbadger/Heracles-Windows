@@ -73,9 +73,13 @@ internal abstract partial record JsonValue
     {
         get
         {
-            using var stream = new MemoryStream();
-            using (var writer = new Utf8JsonWriter(stream, Writing)) Write(writer);
-            return Unescaped().Replace(Encoding.UTF8.GetString(stream.ToArray()), match =>
+            var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+            using (var writer = new Utf8JsonWriter(buffer, Writing)) Write(writer);
+            var written = Encoding.UTF8.GetString(buffer.WrittenSpan);
+            // Most notes have no character outside the basic plane, and a
+            // note with a sheet in it is a megabyte to look through.
+            if (!written.Contains(@"\u", StringComparison.Ordinal)) return written;
+            return Unescaped().Replace(written, match =>
                 match.Groups[1].Success
                     ? $"{(char)Convert.ToInt32(match.Groups[1].Value, 16)}{(char)Convert.ToInt32(match.Groups[2].Value, 16)}"
                     : match.Value);
@@ -112,19 +116,35 @@ internal abstract partial record JsonValue
                 foreach (var item in array.Items) item.Write(writer);
                 writer.WriteEndArray();
                 break;
+            case JsonObject { KeepsText: true } kept:
+                // Written once, and after that copied in as it was written.
+                writer.WriteRawValue(kept.KeptText ??= TextOf(kept), skipInputValidation: true);
+                break;
             case JsonObject members:
-                writer.WriteStartObject();
-                foreach (var (key, value) in members.Members)
-                {
-                    writer.WritePropertyName(key);
-                    value.Write(writer);
-                }
-                writer.WriteEndObject();
+                WriteMembers(writer, members);
                 break;
             default:
                 writer.WriteNullValue();
                 break;
         }
+    }
+
+    private static void WriteMembers(Utf8JsonWriter writer, JsonObject members)
+    {
+        writer.WriteStartObject();
+        foreach (var (key, value) in members.Members)
+        {
+            writer.WritePropertyName(key);
+            value.Write(writer);
+        }
+        writer.WriteEndObject();
+    }
+
+    private static byte[] TextOf(JsonObject members)
+    {
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, Writing)) WriteMembers(writer, members);
+        return buffer.WrittenSpan.ToArray();
     }
 
     public JsonValue? this[string key] => this is JsonObject members ? members.Members.GetValueOrDefault(key) : null;
@@ -163,6 +183,18 @@ internal sealed record JsonArray(ImmutableArray<JsonValue> Items) : JsonValue
 
 internal sealed record JsonObject(ImmutableSortedDictionary<string, JsonValue> Members) : JsonValue
 {
+    /// <summary>
+    /// True for an object that is written again and again as it is, such
+    /// as a cell of a table in a note that is saved whole at every pause
+    /// in typing: its text is kept the first time it is written. It says
+    /// nothing about the value, and two objects that hold the same things
+    /// are equal whatever this is.
+    /// </summary>
+    internal bool KeepsText { get; init; }
+
+    /// <summary>The object as JSON text, in UTF-8, once it has been written.</summary>
+    internal byte[]? KeptText { get; set; }
+
     public bool Equals(JsonObject? other) =>
         other is not null && Members.Count == other.Members.Count
         && Members.All(member => other.Members.TryGetValue(member.Key, out var value) && value == member.Value);

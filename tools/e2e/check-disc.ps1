@@ -128,6 +128,13 @@ try {
             [System.IO.File]::ReadAllText("$drive\Heracles\Licenses\Unicode.txt") -ceq [System.IO.File]::ReadAllText((Join-Path $Root 'core\src\emoji\UNICODE-LICENSE.txt'))
     }
 
+    # PDFs are read, drawn and written by a library that is its authors',
+    # for this processor, with their notices.
+    Test-Ui 'disc: the library that reads PDFs is with the app, with its authors'' notices' {
+        (Get-Item "$drive\Heracles\pdfium.dll").Length -gt 1000000 -and
+            [System.IO.File]::ReadAllText("$drive\Heracles\Licenses\PDFium.txt") -ceq [System.IO.File]::ReadAllText((Join-Path $Root 'app\Heracles\Licenses\PDFium.txt'))
+    }
+
     # --- 2. The app, started from the disc ---
     & (Join-Path $E2e 'launch.ps1') -Exe $exe -Wait 0 --e2e-seed 6>&1 | Out-Null
     $appeared = Wait-Ui { Find-Ui -Id 'Sidebar' } 30000
@@ -146,6 +153,16 @@ try {
     if ($trip) { Select-Ui "note:$trip" }
     Test-Ui 'app: a note opens in a tab' { $trip -and @(Get-UiIds -Prefix 'Tab:' | Where-Object { $_ -like "*:$trip" }).Count -ge 1 }
     Test-Ui 'app: the note shows its words' { @(Get-UiIds -Prefix 'Block:').Count -ge 1 }
+    # The seeded PDF was written and read by the library on the disc, and
+    # is drawn by it: this processor's, or nothing of it would be there.
+    $timetable = (Get-UiId -Name 'Ferry timetable' -Prefix 'note:' -Within 'Sidebar') -replace '^note:', ''
+    if ($timetable) { Select-Ui "note:$timetable" }
+    Test-Ui 'app: a PDF shows its pages, read by the library on the disc' {
+        $timetable -and @(Get-UiTree | Where-Object { $_ -match "'PDF, 3 pages' id='PdfPages:" }).Count -eq 1
+    }
+    $harbour = (Get-UiId -Name 'Harbour board' -Prefix 'note:' -Within 'Sidebar') -replace '^note:', ''
+    if ($harbour) { Select-Ui "note:$harbour" }
+    Test-Ui 'app: a whiteboard shows what is on it' { $harbour -and (Find-Ui -Id 'BoardThing:seed-card') -and (Find-Ui -Id 'BoardThing:seed-ink') }
 
     Invoke-UiMenu 'File' 'Exit'
     $gone = Wait-Ui { @(Get-ProcessesUnder $drive).Count -eq 0 } 10000

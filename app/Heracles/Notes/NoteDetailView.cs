@@ -11,7 +11,7 @@ namespace Heracles.Notes;
 
 /// <summary>
 /// One note in a pane: its icon and title, then its content: the editor for
-/// a page, the board for a todo list.
+/// a page, the board for a todo list, its pages for a PDF.
 /// </summary>
 internal sealed class NoteDetailView : DockPanel
 {
@@ -25,6 +25,8 @@ internal sealed class NoteDetailView : DockPanel
     private EditorCoordinator? coordinator;
     private Heracles.Boards.BoardView? board;
     private Heracles.GitHub.GitHubBoardView? githubBoard;
+    private Heracles.Pdf.PdfNoteView? pdf;
+    private Heracles.Whiteboard.WhiteboardNoteView? whiteboard;
     private Note note;
     private bool updating;
 
@@ -33,8 +35,14 @@ internal sealed class NoteDetailView : DockPanel
 
     public string NoteId => note.Id;
 
-    /// <summary>The note's editor, once it is showing one. A todo list has none.</summary>
-    public BlockEditorController? Editor => coordinator?.Editor;
+    /// <summary>
+    /// The note's editor, once it is showing one. A todo list has none, and
+    /// a whiteboard has the editor of the card that is being typed in.
+    /// </summary>
+    public BlockEditorController? Editor => whiteboard is not null ? whiteboard.Board.EditingCardView?.Editor : coordinator?.Editor;
+
+    /// <summary>The whiteboard this pane is showing, if it is showing one.</summary>
+    internal Heracles.Whiteboard.WhiteboardNoteView? Whiteboard => whiteboard;
 
     public NoteDetailView(AppModel model, Workspace workspace, string leafId, Note note)
     {
@@ -72,6 +80,7 @@ internal sealed class NoteDetailView : DockPanel
             CommitTitle();
             // From the title, on into the note.
             coordinator?.Editor.FocusStart();
+            whiteboard?.Board.Surface.Focus();
             e.Handled = true;
         };
 
@@ -110,10 +119,12 @@ internal sealed class NoteDetailView : DockPanel
 
         // The header stands over the editor's text column: as wide, and as far in.
         // A board starts at the left, and so does the header over it.
-        // A board is as wide as its pane. A page keeps to a line's width.
+        // A board is as wide as its pane, and so are a PDF and a whiteboard.
+        // A page keeps to a line's width.
         var isBoard = note.Kind is NoteKind.TodoList or NoteKind.GithubBoard;
-        header.MaxWidth = isBoard ? double.PositiveInfinity : EditorTheme.ContentWidth;
-        header.Margin = isBoard ? new Thickness(22, 20, 32, 0) : new Thickness(EditorTheme.Gutter - 46, 20, EditorTheme.Gutter, 4);
+        var isWide = !note.Kind.HoldsNotes();
+        header.MaxWidth = isWide ? double.PositiveInfinity : EditorTheme.ContentWidth;
+        header.Margin = isWide ? new Thickness(22, 20, 32, 0) : new Thickness(EditorTheme.Gutter - 46, 20, EditorTheme.Gutter, 4);
 
         // A to-do list shows its board, the GitHub board shows its own, and
         // every other kind shows the editor.
@@ -132,6 +143,22 @@ internal sealed class NoteDetailView : DockPanel
             if (board is null) board = new Heracles.Boards.BoardView(model, leafId, note, () => workspace.Tree = workspace.Tree.Focus(leafId));
             else board.Update(note);
             if (!ReferenceEquals(body.Content, board)) body.Content = board;
+            return;
+        }
+        if (note.Kind == NoteKind.Pdf)
+        {
+            // A PDF shows its pages. Its text is the PDF's, not to be typed in.
+            if (pdf is null) pdf = new Heracles.Pdf.PdfNoteView(model, workspace, leafId, note);
+            else pdf.Update(note);
+            if (!ReferenceEquals(body.Content, pdf)) body.Content = pdf;
+            return;
+        }
+        if (note.Kind == NoteKind.Whiteboard)
+        {
+            // A whiteboard shows its canvas, under a bar of its tools.
+            if (whiteboard is null) whiteboard = new Heracles.Whiteboard.WhiteboardNoteView(model, workspace, leafId, note);
+            else whiteboard.Update(note);
+            if (!ReferenceEquals(body.Content, whiteboard)) body.Content = whiteboard;
             return;
         }
         coordinator ??= MakeEditor();
@@ -159,7 +186,14 @@ internal sealed class NoteDetailView : DockPanel
         CommitTitle();
         coordinator?.Dispose();
         coordinator = null;
+        pdf?.Close();
+        pdf = null;
+        whiteboard?.Close();
+        whiteboard = null;
     }
+
+    /// <summary>The view of the PDF this pane is showing, if it is showing one.</summary>
+    internal Heracles.Pdf.PdfNoteView? Pdf => pdf;
 
     private void CommitTitle()
     {

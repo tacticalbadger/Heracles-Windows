@@ -1,6 +1,9 @@
 //! Importing files as notes and exporting notes as files.
 
-use heracles_core::{CoreError, NewNote, NoteKind, Store, html_to_document};
+mod support;
+
+use heracles_core::{CoreError, NewNote, NoteKind, Store, html_to_document, import_extensions};
+use support::office::{Docx, Xlsx};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -224,4 +227,131 @@ fn pasted_html_is_converted_by_the_import_rules() {
             {"type": "paragraph", "content": [{"type": "text", "text": "Hi there"}]},
         ]})
     );
+}
+
+// ─── Word, Excel and CSV ────────────────────────────────────────────────────
+
+/// A sheet's `<sheetData>` of `rows` rows, each holding the numbers 1 and 2.
+fn sheet_of(rows: usize) -> String {
+    let rows: String = (1..=rows)
+        .map(|row| format!(r#"<row r="{row}"><c r="A{row}"><v>1</v></c><c r="B{row}"><v>2</v></c></row>"#))
+        .collect();
+    format!("<sheetData>{rows}</sheetData>")
+}
+
+#[test]
+fn a_csv_file_becomes_a_page_with_a_table() {
+    let setup = setup();
+    let path = write(&setup.files.join("Kit list.csv"), "Item,Qty\nLantern,2\n");
+
+    let note = setup.store.import_file(&path, None).unwrap();
+
+    assert_eq!(note.title, "Kit list");
+    assert_eq!(note.kind, NoteKind::Page);
+    let content = blocks(&setup.store, &note.id);
+    assert_eq!(content[0]["type"], json!("table"));
+    assert!(content[0]["attrs"]["blockId"].is_string(), "a table can be linked to");
+    assert!(content[0]["content"][1]["content"][0]["content"][0]["attrs"]["blockId"].is_string(), "and so can a cell");
+    assert_eq!(setup.store.search_notes("lantern", 5).unwrap()[0].note.id, note.id);
+}
+
+#[test]
+fn a_tab_separated_file_is_split_at_its_tabs() {
+    let setup = setup();
+    let path = write(&setup.files.join("export.TSV"), "a,b\tc\n1\t2\n");
+    let note = setup.store.import_file(&path, None).unwrap();
+    let content = blocks(&setup.store, &note.id);
+    assert_eq!(content[0]["content"][0]["content"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn an_excel_file_becomes_a_page() {
+    let setup = setup();
+    let workbook = Xlsx::new().sheet("Budget", &sheet_of(2)).build();
+    let path = write(&setup.files.join("Budget 2026.XLSX"), workbook);
+
+    let note = setup.store.import_file(&path, None).unwrap();
+
+    assert_eq!(note.title, "Budget 2026");
+    let content = blocks(&setup.store, &note.id);
+    assert_eq!(content.as_array().unwrap().len(), 1);
+    assert_eq!(content[0]["type"], json!("table"));
+    assert_eq!(content[0]["content"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_workbook_too_big_for_a_page_becomes_a_page_with_a_page_for_each_sheet() {
+    let setup = setup();
+    let workbook = Xlsx::new().sheet("First", &sheet_of(3_000)).sheet("Second", &sheet_of(3_000)).build();
+    let path = write(&setup.files.join("Big.xlsx"), workbook);
+
+    let note = setup.store.import_file(&path, None).unwrap();
+
+    assert_eq!(note.title, "Big");
+    assert_eq!(blocks(&setup.store, &note.id).as_array().unwrap().len(), 1, "the page named for the file is empty");
+    let mut sheets: Vec<_> =
+        setup.store.list_notes().unwrap().into_iter().filter(|other| other.parent_id.as_deref() == Some(&note.id)).collect();
+    sheets.sort_by_key(|sheet| sheet.position);
+    assert_eq!(sheets.iter().map(|sheet| sheet.title.as_str()).collect::<Vec<_>>(), ["First", "Second"]);
+    for sheet in &sheets {
+        let content = blocks(&setup.store, &sheet.id);
+        assert_eq!(content[0]["content"].as_array().unwrap().len(), 3_000);
+        assert!(content[0]["attrs"]["blockId"].is_string());
+    }
+}
+
+#[test]
+fn a_word_file_becomes_a_page_and_its_picture_is_in_the_image_store() {
+    let setup = setup();
+    let body = r#"<w:p><w:r><w:t>Packing</w:t></w:r></w:p><w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="P" descr="Map"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId9"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
+    let document = Docx::new(body).rel("rId9", "image", "media/image1.png", false).part("word/media/image1.png", PNG).build();
+    let path = write(&setup.files.join("Trip.docx"), document);
+
+    let note = setup.store.import_file(&path, None).unwrap();
+
+    assert_eq!(note.title, "Trip");
+    let content = blocks(&setup.store, &note.id);
+    assert_eq!(content[0]["type"], json!("paragraph"));
+    assert!(content[0]["attrs"]["blockId"].is_string());
+    let src = content[1]["attrs"]["src"].as_str().unwrap();
+    assert!(src.starts_with("heracles-image://"), "{src}");
+    assert_eq!(setup.store.get_image(src).unwrap().unwrap().mime, "image/png");
+    assert_eq!(content[1]["attrs"]["alt"], json!("Map"));
+    assert_eq!(setup.store.search_notes("packing", 5).unwrap()[0].note.id, note.id);
+}
+
+#[test]
+fn a_file_that_is_not_what_its_name_says_is_refused_with_a_reason() {
+    let setup = setup();
+    let before = setup.store.list_notes().unwrap().len();
+    for (name, reason) in [
+        ("notes.docx", "not a Word document, or protected with a password"),
+        ("sums.xlsx", "not an Excel workbook, or protected with a password"),
+        ("macros.xlsm", "not an Excel workbook, or protected with a password"),
+    ] {
+        let path = write(&setup.files.join(name), "just some words");
+        match setup.store.import_file(&path, None) {
+            Err(CoreError::Invalid(message)) => assert_eq!(message, reason, "{name}"),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+    assert_eq!(setup.store.list_notes().unwrap().len(), before, "nothing was made");
+}
+
+#[test]
+fn the_extensions_the_core_reads() {
+    assert_eq!(
+        import_extensions(),
+        ["md", "markdown", "mdown", "mkd", "mkdn", "txt", "html", "htm", "docx", "xlsx", "xlsm", "csv", "tsv", "tab", "pdf"]
+    );
+}
+
+#[test]
+fn any_other_extension_is_still_read_as_markdown() {
+    let setup = setup();
+    let path = write(&setup.files.join("notes.text"), "# Heading\n\na,b\n");
+    let note = setup.store.import_file(&path, None).unwrap();
+    let content = blocks(&setup.store, &note.id);
+    assert_eq!(content[0]["type"], json!("heading"));
+    assert_eq!(content[1]["type"], json!("paragraph"));
 }

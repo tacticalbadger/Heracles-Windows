@@ -13,7 +13,8 @@
         tools\e2e\ui.ps1 click   -Id ... | -Name ... [-Right] [-Double] [-Slow] [-ToX <px>] [-ToY <px>]  real mouse click on its centre, or that far from it; -Slow holds the button down as long as a hand does
         tools\e2e\ui.ps1 clickat -X <px> -Y <px> [-Right] [-Double]      relative to the main window
         tools\e2e\ui.ps1 drag    -X <px> -Y <px> -ToX <px> -ToY <px>      relative to the main window
-        tools\e2e\ui.ps1 dragto  -Id <from> -ToId <to> [-ToX <px>] [-ToY <px>] [-Hold <ms>]   real drag from the middle of one element to the middle of another, plus an offset; held there before it is let go (0.3 s unless said)
+        tools\e2e\ui.ps1 dragto  -Id <from> -ToId <to> [-X <px>] [-Y <px>] [-ToX <px>] [-ToY <px>] [-Hold <ms>]   real drag from the middle of one element (or that far from it: -X, -Y) to the middle of another, plus an offset; held there before it is let go (0.3 s unless said)
+        tools\e2e\ui.ps1 wheel   -Id ... -Y <notches> [-ToX <px>] [-ToY <px>] [-Keys ctrl]       turn the real wheel over an element's middle, or that far from it: away from you, or with a negative number towards you; with Ctrl held if asked
         tools\e2e\ui.ps1 keys    -Keys '<SendKeys syntax>'               e.g. '^+{]}' for Ctrl+Shift+]
         tools\e2e\ui.ps1 text    -Text 'echo hello'                      typed literally
         tools\e2e\ui.ps1 foreground
@@ -26,7 +27,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('windows', 'tree', 'find', 'invoke', 'expand', 'collapse', 'select', 'setvalue', 'focus', 'scroll', 'click', 'clickat', 'drag', 'dragto', 'keys', 'text', 'foreground')]
+    [ValidateSet('windows', 'tree', 'find', 'invoke', 'expand', 'collapse', 'select', 'setvalue', 'focus', 'scroll', 'click', 'clickat', 'drag', 'dragto', 'wheel', 'keys', 'text', 'foreground')]
     [string]$Action,
     [string]$Id,
     [string]$Name,
@@ -383,7 +384,9 @@ switch ($Action) {
         Assert-InView $target
         Set-Foreground
         Assert-Foreground
-        $fx = [int]($from.X + $from.Width / 2); $fy = [int]($from.Y + $from.Height / 2)
+        # From the middle of the one, or so far from it (-X, -Y): a whiteboard
+        # is dragged on where nothing is, beside what is.
+        $fx = [int]($from.X + $from.Width / 2) + $X; $fy = [int]($from.Y + $from.Height / 2) + $Y
         $tx = [int]($to.X + $to.Width / 2) + $ToX; $ty = [int]($to.Y + $to.Height / 2) + $ToY
         Assert-OverApp $fx $fy
         Assert-OverApp $tx $ty
@@ -404,6 +407,35 @@ switch ($Action) {
         Start-Sleep -Milliseconds $Hold
         [HeraclesE2E.Input]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
         Write-Host "dragged $Id -> $ToId"
+    }
+    'wheel' {
+        $element = Find-Element
+        $r = $element.Current.BoundingRectangle
+        if ($r.IsEmpty) { throw "not on screen: $(Describe $element)" }
+        Assert-InView $element
+        Set-Foreground
+        Assert-Foreground
+        $wx = [int]($r.X + $r.Width / 2) + $ToX; $wy = [int]($r.Y + $r.Height / 2) + $ToY
+        Assert-OverApp $wx $wy
+        [HeraclesE2E.Input]::SetCursorPos($wx, $wy) | Out-Null
+        Start-Sleep -Milliseconds 150
+        $held = $Keys -eq 'ctrl'
+        # 0x11 is the Control key; 2 says it has come up.
+        if ($held) { [HeraclesE2E.Input]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+        try {
+            # A notch of the wheel is 120, away from the user. The number is
+            # handed over as the unsigned one of the same bits.
+            $notch = if ($Y -lt 0) { -120 } else { 120 }
+            $data = [System.BitConverter]::ToUInt32([System.BitConverter]::GetBytes([int]$notch), 0)
+            for ($i = 0; $i -lt [Math]::Abs($Y); $i++) {
+                [HeraclesE2E.Input]::mouse_event(0x0800, 0, 0, $data, [UIntPtr]::Zero)
+                Start-Sleep -Milliseconds 60
+            }
+        }
+        finally {
+            if ($held) { Start-Sleep -Milliseconds 60; [HeraclesE2E.Input]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero) }
+        }
+        Write-Host "turned the wheel $Y over: $(Describe $element)"
     }
     'clickat' {
         Set-Foreground

@@ -46,6 +46,13 @@ internal readonly record struct BlockTarget
     public static BlockTarget Code => new(BlockKind.Code);
 
     public static BlockTarget Divider => new(BlockKind.Divider);
+
+    /// <summary>
+    /// A new table. Unlike the others it is not what the block becomes: an
+    /// empty line gives the table its place, and any other block gets the
+    /// table below it.
+    /// </summary>
+    public static BlockTarget Table => new(BlockKind.Table);
 }
 
 /// <summary>Which side of a block a dragged block lands on.</summary>
@@ -72,6 +79,9 @@ internal readonly record struct DropTarget(DropSide Side, string BlockId)
 
     /// <summary>True when the block lands beside the other, as a column.</summary>
     public bool IsBeside => Side is DropSide.LeftOf or DropSide.RightOf;
+
+    /// <summary>The same side of another block.</summary>
+    public DropTarget Beside(string id) => new(Side, id);
 }
 
 /// <summary>
@@ -109,7 +119,7 @@ internal sealed partial class EditorDocument
 
     public bool InsertAfter(IEnumerable<Block> blocks, string id)
     {
-        if (PathTo(id) is not { } path) return false;
+        if (PathTo(Outside(id)) is not { } path) return false;
         var (siblings, index) = Siblings(path);
         siblings.InsertRange(index + 1, blocks);
         return true;
@@ -117,7 +127,7 @@ internal sealed partial class EditorDocument
 
     public bool InsertBefore(IEnumerable<Block> blocks, string id)
     {
-        if (PathTo(id) is not { } path) return false;
+        if (PathTo(Outside(id)) is not { } path) return false;
         var (siblings, index) = Siblings(path);
         siblings.InsertRange(index, blocks);
         return true;
@@ -160,9 +170,10 @@ internal sealed partial class EditorDocument
 
     /// <summary>
     /// Remove what an edit can leave behind: containers with nothing in
-    /// them, rows with fewer than two columns, and blocks inside a block
-    /// that cannot hold any. The lists of blocks are made anew, so a list
-    /// read before this is not the document's afterwards.
+    /// them, rows with fewer than two columns, blocks inside a block that
+    /// cannot hold any, and a table that is not rows of cells. The lists of
+    /// blocks are made anew, so a list read before this is not the
+    /// document's afterwards.
     /// </summary>
     internal void Tidy()
     {
@@ -171,6 +182,39 @@ internal sealed partial class EditorDocument
             var kept = new List<Block>();
             foreach (var block in blocks)
             {
+                if (block.Kind == BlockKind.Table)
+                {
+                    // A table is rows of cells. Anything else found in it
+                    // comes out after it, so nothing is lost.
+                    var rows = new List<Block>();
+                    var strays = new List<Block>();
+                    foreach (var row in block.Children)
+                    {
+                        if (row.Kind != BlockKind.TableRow)
+                        {
+                            strays.Add(row);
+                            continue;
+                        }
+                        var cells = new List<Block>();
+                        foreach (var cell in row.Children)
+                        {
+                            if (cell.Kind != BlockKind.TableCell)
+                            {
+                                strays.Add(cell);
+                                continue;
+                            }
+                            strays.AddRange(cell.Children);
+                            cell.Children = [];
+                            cells.Add(cell);
+                        }
+                        row.Children = cells;
+                        if (cells.Count > 0) rows.Add(row);
+                    }
+                    block.Children = rows;
+                    if (rows.Count > 0) kept.Add(block);
+                    kept.AddRange(Clean(strays, inRow: false, inColumn));
+                    continue;
+                }
                 block.Children = Clean(
                     block.Children, block.Kind == BlockKind.Columns, inColumn || block.Kind == BlockKind.Column);
                 switch (block.Kind)
@@ -202,6 +246,16 @@ internal sealed partial class EditorDocument
                     case BlockKind.Todo:
                         kept.Add(block);
                         break;
+                    case BlockKind.TableRow:
+                        // A row outside a table: its cells were made
+                        // paragraphs on the way here.
+                        kept.AddRange(block.Children);
+                        break;
+                    case BlockKind.TableCell:
+                        // A cell that is not in a table is a paragraph of its text.
+                        if (!block.Text.IsEmpty) kept.Add(new Block(block.Id, BlockKind.Paragraph, block.Text));
+                        kept.AddRange(block.Children);
+                        break;
                     default:
                         var children = block.Children;
                         block.Children = [];
@@ -216,10 +270,15 @@ internal sealed partial class EditorDocument
         Blocks = Clean(Blocks, inRow: false, inColumn: false);
     }
 
-    /// <summary><see cref="Tidy"/>, and a note is never left with no blocks at all.</summary>
+    /// <summary>
+    /// <see cref="Tidy"/>, every table whole, and a note is never left
+    /// with no blocks at all.
+    /// </summary>
     public void Normalize(BlockIds ids)
     {
         Tidy();
+        PadTables(ids);
+        RefreshTables();
         if (Blocks.Count == 0) Blocks.Add(new Block(ids.Make(), BlockKind.Paragraph));
     }
 
@@ -234,7 +293,8 @@ internal sealed partial class EditorDocument
     {
         if (PathTo(id) is not { } path) return EditorSelection.None;
         var block = At(path);
-        if (!block.HasText || block.Kind == BlockKind.Code) return EditorSelection.None;
+        // A cell is not split: Return in one is a new line in it.
+        if (!block.HasText || block.Kind is BlockKind.Code or BlockKind.TableCell) return EditorSelection.None;
         block.Text = block.Text.Replace(start, end, new RichText());
         var offset = Math.Clamp(start, 0, block.Text.Length);
         var (siblings, index) = Siblings(path);
@@ -306,7 +366,8 @@ internal sealed partial class EditorDocument
     {
         if (PathTo(id) is not { } path) return null;
         var block = At(path);
-        if (!block.HasText) return null;
+        // A cell is never joined to the one before it.
+        if (!block.HasText || block.Kind == BlockKind.TableCell) return null;
         if (block.Kind == BlockKind.Code) return block.Text.IsEmpty ? Turn(id, BlockTarget.Paragraph, ids) : null;
         // First the block stops being a heading or a list item.
         if (block.Kind != BlockKind.Paragraph) return Turn(id, BlockTarget.Paragraph, ids);
@@ -324,6 +385,17 @@ internal sealed partial class EditorDocument
         }
         // Then it joins whatever is above it.
         if (StopBefore(id) is not { } previous) return null;
+        if (previous.Kind == BlockKind.TableCell && TableHolding(previous.Id) is { } tableAbove)
+        {
+            // Above is a table. It is selected whole, as a picture is, so
+            // that a second Backspace removes it.
+            if (block.Text.IsEmpty)
+            {
+                Take(id);
+                Normalize(ids);
+            }
+            return EditorSelection.Blocks([tableAbove]);
+        }
         if (previous.Kind == BlockKind.Code || !previous.HasText)
         {
             if (block.Text.IsEmpty)
@@ -345,8 +417,9 @@ internal sealed partial class EditorDocument
     /// <summary>Forward delete with the caret at the end of a block.</summary>
     public EditorSelection? DeleteForward(string id)
     {
-        if (Block(id) is not { } block || !block.HasText || block.Kind == BlockKind.Code) return null;
+        if (Block(id) is not { } block || !block.HasText || block.Kind is BlockKind.Code or BlockKind.TableCell) return null;
         if (StopAfter(id) is not { } next || next.Kind == BlockKind.Code) return null;
+        if (next.Kind == BlockKind.TableCell && TableHolding(next.Id) is { } tableBelow) return EditorSelection.Blocks([tableBelow]);
         if (!next.HasText || PathTo(next.Id) is not { } nextPath) return EditorSelection.Blocks([next.Id]);
         var join = block.Text.Length;
         // What was inside the joined block stays where that block was.
@@ -419,11 +492,13 @@ internal sealed partial class EditorDocument
     {
         if (PathTo(id) is not { } path) return EditorSelection.None;
         var block = At(path);
+        // No part of a table is turned into anything.
+        if (block.IsTablePart) return EditorSelection.None;
         var (siblings, index) = Siblings(path);
 
         if (block.IsContainer)
         {
-            if (block.Kind is BlockKind.Columns or BlockKind.Column) return EditorSelection.None;
+            if (block.Kind is BlockKind.Columns or BlockKind.Column || into.Kind == BlockKind.Table) return EditorSelection.None;
             var inside = StopsWithin(block.Children).FirstOrDefault();
             if (IsWrapper(into.Kind))
             {
@@ -471,6 +546,12 @@ internal sealed partial class EditorDocument
                 siblings[index] = new Block(id, BlockKind.Code, new RichText(block.Text.String));
                 siblings.InsertRange(index + 1, block.Children);
                 break;
+            case BlockKind.Table:
+                var table = NewTable(3, 3, ids);
+                // A block with something in it is kept, and the table goes below.
+                if (block.Kind != BlockKind.Code && block.Text.IsEmpty && block.Children.Count == 0) siblings[index] = table;
+                else siblings.Insert(index + 1, table);
+                return EditorSelection.Caret(table.Children[0].Children[0].Id, 0);
             default:
                 block.Kind = into.Kind;
                 block.Attrs = [];
@@ -498,7 +579,7 @@ internal sealed partial class EditorDocument
     /// <summary>Remove blocks, with everything inside them.</summary>
     public EditorSelection Remove(IEnumerable<string> removing, BlockIds ids)
     {
-        var present = removing.Where(Contains).ToList();
+        var present = Whole(removing).Where(Contains).ToList();
         if (present.Count == 0) return EditorSelection.None;
         var before = StopsWithin(Blocks);
         var going = Within(present.Select(Block).OfType<Block>()).Select(block => block.Id).ToHashSet();
@@ -517,7 +598,7 @@ internal sealed partial class EditorDocument
     /// <summary>Put a copy of a block after it. Returns the copy's id.</summary>
     public string? Duplicate(string id, BlockIds ids)
     {
-        if (Block(id) is not { } block) return null;
+        if (Block(id) is not { } block || block.Kind is BlockKind.TableRow or BlockKind.TableCell) return null;
         var copy = Fresh([block], ids)[0];
         copy.StartsList = false;
         InsertAfter([copy], id);
@@ -534,6 +615,10 @@ internal sealed partial class EditorDocument
     {
         // An id given twice is one block: put in twice it would be in two places.
         var moved = moving.Distinct().ToList();
+        // A row or a cell is never moved, and what is dropped on one lands
+        // beside its table.
+        if (moved.Any(id => Block(id)?.Kind is BlockKind.TableRow or BlockKind.TableCell)) return false;
+        target = target.Beside(Outside(target.BlockId));
         var targetId = target.BlockId;
         if (moved.Count == 0 || !moved.All(Contains) || PathTo(targetId) is not { } targetPath
             || moved.Any(id => IsBlock(targetId, inside: id)))
@@ -713,8 +798,9 @@ internal sealed partial class EditorDocument
 
         switch (selection)
         {
-            case EditorSelection.OfBlocks(var selected):
+            case EditorSelection.OfBlocks(var chosen):
             {
+                var selected = Whole(chosen);
                 if (selected.FirstOrDefault(Contains) is not { } first) return selection;
                 var fresh = Fresh(pasted, ids);
                 var after = EndOf(fresh);
@@ -730,6 +816,14 @@ internal sealed partial class EditorDocument
                 var length = block.Text.Length;
                 var lower = Math.Clamp(start, 0, length);
                 var upper = Math.Clamp(end, lower, length);
+                if (block.Kind == BlockKind.TableCell)
+                {
+                    // A cell holds text and nothing else.
+                    var run = RunOfText(pasted);
+                    if (run.IsEmpty) return selection;
+                    block.Text = block.Text.Replace(lower, upper, run);
+                    return EditorSelection.Caret(id, lower + run.Length);
+                }
                 if (block.Kind == BlockKind.Code)
                 {
                     // Code takes only the words.
@@ -790,6 +884,12 @@ internal sealed partial class EditorDocument
             var selected = new List<string>();
             foreach (var block in blocks)
             {
+                if (block.Kind == BlockKind.Table)
+                {
+                    // A table any of whose cells is reached is selected whole.
+                    if (block.Children.Any(row => row.Children.Any(cell => chosen.Contains(cell.Id)))) selected.Add(block.Id);
+                    continue;
+                }
                 if (chosen.Contains(block.Id))
                 {
                     selected.Add(block.Id);
@@ -876,6 +976,9 @@ internal sealed partial class EditorDocument
                 case BlockKind.Columns:
                 case BlockKind.Column:
                     lines.AddRange(Lines(block.Children, indent));
+                    break;
+                case BlockKind.Table:
+                    lines.AddRange(MarkdownLines(block).Select(line => indent + line));
                     break;
             }
             if (block.IsListItem) lines.AddRange(Lines(block.Children, indent + "  "));

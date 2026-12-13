@@ -9,8 +9,9 @@
     checks the editor in the real window: a note's blocks are there to be
     found, words set in a block become the note's, the Format and Edit menus
     act on the block being written in, a task can be ticked, two panes on one
-    note keep in step, what was written is there after a restart, and a note
-    in the trash cannot be changed.
+    note keep in step, what was written is there after a restart, a note in
+    the trash cannot be changed, and a table's cells are written in, added
+    to and taken away.
 
     Everything goes through UI Automation patterns: the mouse and keyboard are
     not touched, and neither is the clipboard. Windows of the app do come to
@@ -159,7 +160,40 @@ $trashed = @(Get-Blocks $pane)[0]
 try { Set-UiValue $trashed 'Changed in the trash.' } catch { }
 Test-Ui 'trash: a note in the trash keeps its words' { (Get-UiName "NoteText:$pane") -eq 'Pack the lantern, the stove and a map.' }
 
-# --- 8. A todo list is a board, not a page (check-boards.ps1 goes through it) ---
+# --- 8. A table ---
+$every = (Get-UiId -Name 'Every kind of block' -Prefix 'note:' -Within 'Sidebar') -replace '^note:', ''
+Select-Ui "note:$every"
+$shown = @(Get-Panes | Where-Object { Find-Ui -Id "Tab:${_}:$every" })[0]
+$table = @(Get-UiIds -Prefix 'Table:' -Within "NoteText:$shown")[0]
+Test-Ui 'table: a table is there to be found' { $table }
+function Get-Cells { @(Get-UiIds -Prefix 'Block:' -Within $table | Select-Object -Unique) }
+Test-Ui 'table: nine cells, the first row of them headers' {
+    @(Get-Cells).Count -eq 9 -and (Get-BlockKind (Get-UiId -Name 'Weight' -Prefix 'Block:' -Within $table)) -eq 'header cell' -and
+    (Get-BlockKind (Get-UiId -Name 'Tent' -Prefix 'Block:' -Within $table)) -eq 'cell'
+}
+$cell = Get-UiId -Name '2.4 kg' -Prefix 'Block:' -Within $table
+Set-UiValue $cell '3.1 kg'
+Test-Ui 'table: words set in a cell are the cell''s' { (Get-UiName $cell) -eq '3.1 kg' }
+# The caret is in the table now, so its two buttons are showing.
+$tableId = $table -replace '^Table:', ''
+Invoke-Ui -Id "TableAddRow:$tableId"
+Test-Ui 'table: its button adds a row under it' { @(Get-Cells).Count -eq 12 }
+Invoke-Ui -Id "TableAddColumn:$tableId"
+Test-Ui 'table: and a column at its right' { @(Get-Cells).Count -eq 16 }
+# The menu is three deep: Format, Table, and what to do.
+Set-UiFocus $cell
+& $script:UiScript expand -Name 'Format' 6>&1 | Out-Null
+Start-Sleep -Milliseconds 250
+& $script:UiScript expand -Name 'Table' 6>&1 | Out-Null
+Start-Sleep -Milliseconds 250
+& $script:UiScript invoke -Name 'Delete Row' 6>&1 | Out-Null
+Test-Ui 'table: Format > Table > Delete Row takes away the row the caret is in' {
+    @(Get-Cells).Count -eq 12 -and -not (Get-UiId -Name '3.1 kg' -Prefix 'Block:' -Within $table)
+}
+Invoke-UiMenu 'Edit' 'Undo'
+Test-Ui 'table: Edit > Undo puts the row back' { @(Get-Cells).Count -eq 16 -and (Get-UiId -Name '3.1 kg' -Prefix 'Block:' -Within $table) }
+
+# --- 9. A todo list is a board, not a page (check-boards.ps1 goes through it) ---
 $packing = (Get-UiId -Name 'Packing' -Prefix 'note:' -Within 'Sidebar') -replace '^note:', ''
 Select-Ui "note:$packing"
 $shown = @(Get-Panes | Where-Object { Find-Ui -Id "Tab:${_}:$packing" })[0]

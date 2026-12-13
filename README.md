@@ -2,7 +2,7 @@
 
 <img src="app/Heracles/Icon/Heracles.png" width="128" alt="The Heracles app icon: a notebook page with a heading, a checklist and lines of text">
 
-A local-first, hierarchical notebook: pages in notebooks, a block editor, split panes and kanban boards. Everything is stored on your PC in one SQLite database.
+A local-first, hierarchical notebook: pages in notebooks, a block editor with tables, whiteboards, PDFs kept whole, split panes and kanban boards. Everything is stored on your PC, in one SQLite database and two folders of files beside it.
 
 This repository is the Windows app. It is a native app, written in C# (WPF) over the same Rust core as the [Mac app](https://github.com/tacticalbadger/Heracles), and it does what the Mac app does.
 
@@ -26,13 +26,16 @@ The native app is a preview. Builds are published on the [releases page](https:/
 - **Block editor.** Headings, lists, task lists, quotes, callouts, toggles, headings that fold what is under them, code blocks, images and column layouts, with the editor's own undo.
 - **Markdown as you type**, a slash menu of blocks that finds a block by the other words for it as well ("fold", "line", "checkbox"), and a Format menu with the usual shortcuts, underline among them.
 - **Every emoji.** A note's icon, a callout's icon and the text itself take any emoji in Unicode's list, from one panel: find one by a word, choose a skin tone, and see what you chose lately first. In the text it is **Insert Emoji…** on a right-click, or **Format ▸ Emoji…**. Emoji your PC has no picture for are left out. New in 0.5.4.
+- **Tables.** A note can hold a table: type `/table`, or choose **Format ▸ Table ▸ Insert Table**. A cell holds text with every mark, links and line breaks. Tab and Shift+Tab go from cell to cell, a column's edge is dragged to size it, and **Format ▸ Table** (or a right-click in a cell) inserts, moves and deletes rows and columns, sets a header row or column, aligns a column and turns the table back into text. A table wider than the page scrolls sideways. New in 0.6.0.
+- **Whiteboards.** A whiteboard is a note that is a canvas with no edge, to pan and zoom. On it go cards, which hold real note content typed with the same editor (a sticky note is a card with a colour), links to notes dragged from the sidebar, rectangles, ellipses and diamonds, arrows that stay joined to what they are drawn between, and strokes of a pen. Things are selected, moved, sized, lined up, grouped, ordered, copied and pasted, with a hundred steps of undo, and a board is exported as a PDF, whose text is text, or as a PNG. New in 0.6.0.
+- **PDFs, kept whole.** An imported PDF is a note that shows the PDF's own pages, to scroll, zoom, select and copy from, with thumbnails, a page number to type in and a field that finds a word. The file is kept in the library as it came in and **File ▸ Export PDF…** gives it back, byte for byte. **Note ▸ Make a Page of Its Text** makes an ordinary page of its words. New in 0.6.0.
 - **Blocks you can pick up.** Each block has a handle to drag it, make columns with it, duplicate it, turn it into another kind of block, or copy a link to it. Whole blocks can be selected, copied and moved together.
 - **Kanban boards.** A todo list is a board with your own columns, which you can rename and reorder. Cards carry notes, priority, a due date, a deadline, labels, a location, reminders, comments and subtasks nested to any depth.
 - **GitHub issues as a board.** Connect a GitHub account and the issues of the repositories you choose become cards on one board, in GitHub's own statuses. Moving a card sets the status on GitHub, and what a card has besides stays on your PC. See [GitHub](#github).
 - **Reminders** arrive as Windows notifications, whether or not the app is open. Clicking one opens its list.
-- **Search** across every note's title and text.
+- **Search** across every note's title and text, the words in a PDF and the words on a whiteboard among them.
 - **Quick Open** (Ctrl+K) to jump to a note by name.
-- **Import and export.** Import Markdown and HTML files as pages, with their pictures. Export a note as Markdown with its pictures beside it.
+- **Import and export.** Import Markdown and HTML files, Word documents (`.docx`), Excel workbooks (`.xlsx`, `.xlsm`) and CSV and TSV files as pages, with their pictures and their tables, and PDFs as themselves, from **File ▸ Import…** or by dropping files on the sidebar where they should go. Export a note as Markdown with its pictures beside it.
 - **Links between notes.** `heracles://` links open a note, or scroll to one block of it.
 
 Not there yet, here or on the Mac: syntax colouring in code blocks, find within a note, selecting text across blocks, resizing an image, and export to HTML.
@@ -83,6 +86,12 @@ A build made from source has no settings for connecting and says so on the board
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+D, Ctrl+Shift+F, Ctrl+Shift+C | Duplicate the note, favorite it, copy a link to it |
 | Ctrl+Shift+I, Ctrl+Shift+E | Import files, export the note as Markdown |
+| Tab, Shift+Tab, in a table | The next cell and the one before. Tab in the last cell adds a row |
+| Ctrl+F, in a PDF | Find a word. Enter goes to the next, Shift+Enter to the one before |
+| V, C, S, R, O, D, A, P, on a whiteboard | Select, card, sticky note, rectangle, ellipse, diamond, arrow, pen |
+| Ctrl+D, Ctrl+G, Ctrl+Shift+G, ], [, on a whiteboard | Duplicate what is selected, group, ungroup, bring to front, send to back |
+| Ctrl+=, Ctrl+-, Ctrl+0, Ctrl+9, on a whiteboard | Zoom in, zoom out, actual size, zoom to fit |
+| Space and a drag, the wheel, Ctrl and the wheel, on a whiteboard | Move the canvas, move it, zoom |
 
 ## How it is built
 
@@ -93,6 +102,7 @@ A build made from source has no settings for connecting and says so on the board
 | Bridge | UniFFI, with C# bindings generated by `uniffi-bindgen-cs` |
 | Storage | SQLite with full-text search, bundled into the core |
 | Editor | Native: a document model in C#, shown as text blocks with one rich-text box where the caret is |
+| PDFs | [PDFium](https://pdfium.googlesource.com/pdfium/), the library Chromium reads PDFs with, beside the program as `pdfium.dll`: it draws a PDF's pages, reads their text, and writes a whiteboard out as a PDF |
 | Updates | The app's own: a feed on each GitHub release, signed with a key of Heracles' own (ECDSA P-256) and checked with what Windows provides |
 | Build | Cargo and the .NET SDK, run by the scripts in `tools\` |
 
@@ -150,6 +160,8 @@ app/Heracles/        the Windows app (C#, WPF)
   Notes/             a note in a pane
   Editor/            the block editor: its document model, and its views
   Emoji/             the panel emoji are chosen from, and which of them this PC can draw
+  Pdf/               a PDF in a pane: reading one, drawing its pages, finding words, and writing one
+  Whiteboard/        a whiteboard: what is on it, the canvas, the tools, and writing it out
   Boards/            boards, tasks and reminders
   Updates/           updates over the air: the feed, its signature, fetching and installing
   Icon/              the app icon: its layers, shared with the Mac app, and its compiled forms
@@ -174,6 +186,7 @@ The app keeps everything in `%APPDATA%\Heracles\`:
 |---|---|
 | `heracles.db` | Notes, documents, boards and the search index, in SQLite |
 | `images\` | Pictures, one file each, named by their content |
+| `files\` | Imported PDFs, one file each, named by their content |
 | `backups\` | The copy made of an earlier library before it was imported |
 | `windows.json` | The windows that were open, and their panes |
 
@@ -200,3 +213,5 @@ Heracles is proprietary software, not open source. Copyright (c) 2026 tacticalba
 The source is public so that it can be read. You may download and run the released app. Copying, changing or redistributing the code or the app needs written permission. The terms are in [`LICENSE`](./LICENSE).
 
 The list of emoji in `core/src/emoji/data.tsv` is made from Unicode's data files. Those are Unicode's, used under the Unicode License v3, whose notice is in [`core/src/emoji/UNICODE-LICENSE.txt`](./core/src/emoji/UNICODE-LICENSE.txt) and in the app (`Licenses\Unicode.txt` beside the program). That license covers Unicode's data and nothing else here.
+
+PDFs are read, drawn and written by PDFium, which is its authors' (BSD 3-Clause and Apache 2.0, with the components it is built from under their own terms). The app carries a build of it, `pdfium.dll`, from the [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) project, and the notices of all of them are in the app, in `Licenses\PDFium.txt` beside the program.

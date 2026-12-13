@@ -7,12 +7,27 @@ namespace Heracles.Model;
 /// </summary>
 internal static class Transfer
 {
-    /// <summary>The kinds of file that can be imported: the Mac's list.</summary>
-    public static IReadOnlyList<string> ImportExtensions { get; } = ["md", "markdown", "mdown", "mkd", "mkdn", "txt", "html", "htm"];
+    /// <summary>
+    /// The kinds of file that can be imported, by extension: whatever the
+    /// core reads. Markdown and HTML, Word, Excel and CSV files, which
+    /// become pages, and PDFs, which are kept whole.
+    /// </summary>
+    public static IReadOnlyList<string> ImportExtensions { get; } = CoreApi.ImportExtensions();
 
     /// <summary>What an open-file dialog offers: those kinds, or everything.</summary>
     public static string ImportFilter { get; } =
-        "Markdown, text and HTML|" + string.Join(";", ImportExtensions.Select(extension => "*." + extension)) + "|All files|*.*";
+        "Files Heracles reads|" + string.Join(";", ImportExtensions.Select(extension => "*." + extension)) + "|All files|*.*";
+
+    /// <summary>True for a file of a kind that can be imported, by its name.</summary>
+    public static bool IsImportable(string path) =>
+        ImportExtensions.Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True for a PDF, by its name. A PDF does not come in as the other
+    /// kinds do: the app reads its text and hands it to the core with the
+    /// file, off to the side.
+    /// </summary>
+    public static bool IsPdf(string path) => string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase);
 
     public const string ExportFilter = "Markdown|*.md";
 

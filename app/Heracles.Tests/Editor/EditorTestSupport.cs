@@ -72,6 +72,26 @@ internal static class EditorTestSupport
         return block;
     }
 
+    /// <summary>
+    /// A table of these rows of text. Its rows are <c>&lt;id&gt;r0</c>,
+    /// <c>&lt;id&gt;r1</c> and so on, and its cells <c>&lt;id&gt;r0c0</c>,
+    /// <c>&lt;id&gt;r0c1</c> and so on. With <paramref name="header"/>, the
+    /// first row is one.
+    /// </summary>
+    public static Block Table(string id, bool header, params string[][] rows)
+    {
+        var table = new Block(id, BlockKind.Table) { Table = new TableSettings(headerRow: header) };
+        for (var row = 0; row < rows.Length; row++)
+        {
+            var cells = rows[row].Select((text, column) => new Block($"{id}r{row}c{column}", BlockKind.TableCell, new RichText(text)));
+            table.Children.Add(new Block($"{id}r{row}", BlockKind.TableRow, children: cells));
+        }
+        EditorDocument.RefreshTable(table);
+        return table;
+    }
+
+    public static Block Table(string id, params string[][] rows) => Table(id, false, rows);
+
     public static EditorDocument Doc(params Block[] blocks) => new(blocks);
 
     /// <summary>
@@ -101,6 +121,9 @@ internal static class EditorTestSupport
                     BlockKind.Column => "column",
                     BlockKind.Divider => "divider",
                     BlockKind.Image => "image",
+                    BlockKind.Table => "table",
+                    BlockKind.TableRow => "row",
+                    BlockKind.TableCell => block.IsHeader ? "head" : "cell",
                     _ => "unknown",
                 };
                 if (block.StartsList) name = "^" + name;

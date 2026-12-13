@@ -47,6 +47,20 @@ internal static class E2eSeed
           {"type":"columnBlock","content":[
             {"type":"column","attrs":{"width":1},"content":[{"type":"paragraph","content":[{"type":"text","text":"On the left, the way there."}]}]},
             {"type":"column","attrs":{"width":1},"content":[{"type":"paragraph","content":[{"type":"text","text":"On the right, the way back."}]}]}]},
+          {"type":"table","content":[
+            {"type":"tableRow","content":[
+              {"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"Item"}]}]},
+              {"type":"tableHeader","attrs":{"align":"right"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Weight"}]}]},
+              {"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"Who carries it"}]}]}]},
+            {"type":"tableRow","content":[
+              {"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"Tent"}]}]},
+              {"type":"tableCell","attrs":{"align":"right"},"content":[{"type":"paragraph","content":[{"type":"text","text":"2.4 kg"}]}]},
+              {"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"Whoever lost the toss"}]}]}]},
+            {"type":"tableRow","content":[
+              {"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"Stove"}]}]},
+              {"type":"tableCell","attrs":{"align":"right"},"content":[{"type":"paragraph","content":[{"type":"text","text":"0.9 kg"}]}]},
+              {"type":"tableCell","content":[{"type":"paragraph","content":[
+                {"type":"text","text":"Not me","marks":[{"type":"bold"}]},{"type":"text","text":", and that is final"}]}]}]}]},
           {"type":"image","attrs":{"src":"PICTURE","alt":"A map of the coast","title":null}},
           {"type":"image","attrs":{"src":"heracles-image://local/0000000000000000000000000000000000000000000000000000000000000000","alt":"A picture that has gone missing","title":null}},
           {"type":"paragraph","content":[{"type":"text","text":"The end."}]}
@@ -78,12 +92,80 @@ internal static class E2eSeed
         var scrap = store.CreateNote(new NewNote(ParentId: notebook.Id, Title: "Scrap"));
         store.TrashNote(scrap.Id);
         store.CreateNote(new NewNote(ParentId: plans.Id, Title: "Every kind of block", Icon: "🧪", Content: EveryKind.Replace("PICTURE", store.StoreImage(Picture(), "image/png").Url)));
+        Pdf(store, plans.Id);
+        store.CreateNote(new NewNote(Kind: NoteKind.Whiteboard, ParentId: plans.Id, Title: "Harbour board", Content: Whiteboard(trip.Id)));
         // Titles a view must cope with: none at all, and far too long.
         var unnamed = store.CreateNote(new NewNote(ParentId: notebook.Id));
         store.RenameNote(unnamed.Id, "");
         store.CreateNote(new NewNote(ParentId: notebook.Id, Title: "A very long title " + new string('x', 280)));
 
         Log.Info($"seed: created {store.ListNotes().Length - 1} notes");
+    }
+
+    /// <summary>
+    /// A whiteboard with one of each kind of thing on it: a shape behind a
+    /// card and a sticky note, an arrow from the one to the other, a link
+    /// to a note, and a stroke of the pen. The checks find each by its id.
+    /// </summary>
+    private static string Whiteboard(string linkedNoteId)
+    {
+        // A wave, as a pen would draw it.
+        var wave = string.Join(",", Enumerable.Range(0, 41).Select(step =>
+            System.FormattableString.Invariant($"{330 + step * 6},{385 + Math.Round(12 * Math.Sin(step / 3.0) * 2) / 2}")));
+        return """
+            {"type":"doc","content":[
+              {"type":"boardShape","attrs":{"id":"seed-shape","x":0,"y":0,"width":620,"height":300,"shape":"rectangle","color":"blue"}},
+              {"type":"boardCard","attrs":{"id":"seed-card","x":30,"y":40,"width":300,"height":0,"color":null},"content":[
+                {"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"Friday"}]},
+                {"type":"taskList","content":[
+                  {"type":"taskItem","attrs":{"checked":true},"content":[{"type":"paragraph","content":[{"type":"text","text":"Book the ferry"}]}]},
+                  {"type":"taskItem","attrs":{"checked":false},"content":[{"type":"paragraph","content":[{"type":"text","text":"Pack the car"}]}]}]},
+                {"type":"paragraph","content":[{"type":"text","text":"Back by "},{"type":"text","text":"dark","marks":[{"type":"bold"}]},{"type":"text","text":"."}]}]},
+              {"type":"boardCard","attrs":{"id":"seed-sticky","x":400,"y":50,"width":190,"height":190,"color":"yellow"},"content":[
+                {"type":"paragraph","content":[{"type":"text","text":"Ferry 07:40"}]}]},
+              {"type":"boardLink","attrs":{"id":"seed-link","x":30,"y":350,"width":260,"noteId":"NOTE"}},
+              {"type":"boardArrow","attrs":{"id":"seed-arrow","from":{"item":"seed-card"},"to":{"item":"seed-sticky"},"ends":"end","color":"gray"}},
+              {"type":"boardInk","attrs":{"id":"seed-ink","points":[WAVE],"width":3,"color":"red"}}
+            ]}
+            """.Replace("NOTE", linkedNoteId).Replace("WAVE", wave);
+    }
+
+    /// <summary>What the seeded PDF says: three pages, a line to a line.</summary>
+    internal static readonly string[][] PdfPages =
+    [
+        ["Ferry timetable", "Morning 07:40", "Midday 12:15"],
+        ["Sundays", "One ferry, at ten"],
+        ["Return", "Evening 18:15", "The last ferry waits for nobody"],
+    ];
+
+    /// <summary>
+    /// A PDF, drawn here so the seed needs no file, and imported as any PDF
+    /// is: "Ferry timetable", three pages of plain text.
+    /// </summary>
+    private static void Pdf(Store store, string parentId)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"heracles-seed-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, "Ferry timetable.pdf");
+            if (!Heracles.Pdf.PdfBuilder.WriteSample(file, PdfPages))
+            {
+                Log.Info("seed: the PDF could not be written");
+                return;
+            }
+            var (_, refusal) = Heracles.Workspaces.Workspace.ImportPdf(file, parentId, store);
+            if (refusal is not null) Log.Info("seed: the PDF did not come in: " + refusal);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or DllNotFoundException)
+        {
+            Log.Info("seed: no PDF: " + error.GetType().Name);
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>

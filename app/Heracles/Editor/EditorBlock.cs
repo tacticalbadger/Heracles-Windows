@@ -24,6 +24,42 @@ internal sealed class BlockIds
     public string Make() => prefix is null ? Guid.NewGuid().ToString().ToLowerInvariant() : $"{prefix}{++count}";
 }
 
+/// <summary>
+/// What a table is beyond its rows: its two header switches and the widths
+/// its columns were given.
+/// </summary>
+internal sealed class TableSettings
+{
+    /// <summary>The first row is a header row.</summary>
+    public bool HeaderRow { get; set; }
+
+    /// <summary>The first cell of every row is a header.</summary>
+    public bool HeaderColumn { get; set; }
+
+    /// <summary>One for each column, in points. Null for a column that sizes itself.</summary>
+    public List<double?> Widths { get; set; }
+
+    public TableSettings(bool headerRow = false, bool headerColumn = false, IEnumerable<double?>? widths = null)
+    {
+        HeaderRow = headerRow;
+        HeaderColumn = headerColumn;
+        Widths = widths?.ToList() ?? [];
+    }
+
+    public TableSettings Clone() => new(HeaderRow, HeaderColumn, Widths);
+
+    public bool SameAs(TableSettings other) =>
+        HeaderRow == other.HeaderRow && HeaderColumn == other.HeaderColumn && Widths.SequenceEqual(other.Widths);
+}
+
+/// <summary>Where a cell's text sits. A cell that says nothing is aligned left.</summary>
+internal enum CellAlign
+{
+    Left,
+    Center,
+    Right,
+}
+
 internal enum BlockKind
 {
     Paragraph,
@@ -45,6 +81,13 @@ internal enum BlockKind
     Column,
     Divider,
     Image,
+
+    // A table, a row of it, and a cell of a row. A table holds rows and a
+    // row holds cells. A cell has its text on it, as a list item has, and
+    // holds nothing.
+    Table,
+    TableRow,
+    TableCell,
 
     /// <summary>A block this editor does not know. It is kept as stored.</summary>
     Unknown,
@@ -101,6 +144,24 @@ internal sealed class Block
     /// <summary>An unknown block, as stored.</summary>
     public JsonValue? Raw { get; set; }
 
+    /// <summary>A table's header switches and column widths. Null on anything else.</summary>
+    public TableSettings? Table { get; set; }
+
+    /// <summary>
+    /// True for a cell its table's switches make a header. Not stored:
+    /// <see cref="EditorDocument.RefreshTables"/> works it out from where
+    /// the cell is.
+    /// </summary>
+    public bool IsHeader { get; set; }
+
+    /// <summary>
+    /// What a cell of a table was last written as, and what it was then. A
+    /// note is written whole at every pause in typing, and a sheet is ten
+    /// thousand cells of which one has changed: the others are not built
+    /// again. Nothing is stored of this, and it says nothing about the cell.
+    /// </summary>
+    internal (RichText Text, string Id, bool IsHeader, double? Width, int Attrs, CellAlign? Align, JsonValue Node)? Written { get; set; }
+
     public Block(
         string id, BlockKind kind, RichText? text = null, IEnumerable<Block>? children = null,
         IEnumerable<KeyValuePair<string, JsonValue>>? attrs = null, string? paragraphId = null)
@@ -111,6 +172,7 @@ internal sealed class Block
         Children = children?.ToList() ?? [];
         Attrs = attrs is null ? [] : new Dictionary<string, JsonValue>(attrs);
         ParagraphId = paragraphId;
+        Table = kind == BlockKind.Table ? new TableSettings() : null;
     }
 
     // What kind of block
@@ -118,10 +180,14 @@ internal sealed class Block
     public bool IsListItem => Kind is BlockKind.Bullet or BlockKind.Numbered or BlockKind.Todo;
 
     /// <summary>True for blocks whose text the user types into.</summary>
-    public bool HasText => Kind is BlockKind.Paragraph or BlockKind.Heading or BlockKind.Code || IsListItem;
+    public bool HasText => Kind is BlockKind.Paragraph or BlockKind.Heading or BlockKind.Code or BlockKind.TableCell || IsListItem;
 
     /// <summary>True for blocks that only hold other blocks.</summary>
-    public bool IsContainer => Kind is BlockKind.Quote or BlockKind.Callout or BlockKind.Toggle or BlockKind.Columns or BlockKind.Column;
+    public bool IsContainer => Kind is BlockKind.Quote or BlockKind.Callout or BlockKind.Toggle or BlockKind.Columns or BlockKind.Column
+        or BlockKind.Table or BlockKind.TableRow;
+
+    /// <summary>True for a table and for the rows and cells of one.</summary>
+    public bool IsTablePart => Kind is BlockKind.Table or BlockKind.TableRow or BlockKind.TableCell;
 
     /// <summary>True for blocks that may have children at all.</summary>
     public bool HoldsBlocks => IsListItem || IsContainer;
@@ -169,6 +235,23 @@ internal sealed class Block
 
     public string? ImageSource => Attrs.GetValueOrDefault("src")?.StringValue;
 
+    /// <summary>Where a cell's text sits, when it says.</summary>
+    public CellAlign? Align
+    {
+        get => Attrs.GetValueOrDefault("align")?.StringValue switch
+        {
+            "left" => CellAlign.Left,
+            "center" => CellAlign.Center,
+            "right" => CellAlign.Right,
+            _ => null,
+        };
+        set
+        {
+            if (value is { } align) Attrs["align"] = JsonValue.Of(align.ToString().ToLowerInvariant());
+            else Attrs.Remove("align");
+        }
+    }
+
     // Copies and comparison: what a Swift struct does by itself.
 
     /// <summary>A copy with nothing shared: its children are copies too.</summary>
@@ -180,12 +263,16 @@ internal sealed class Block
         StartsList = StartsList,
         ListAttrs = new Dictionary<string, JsonValue>(ListAttrs),
         Raw = Raw,
+        Table = Table?.Clone(),
+        IsHeader = IsHeader,
+        Written = Written,
     };
 
     /// <summary>True when the two blocks hold the same things all the way down.</summary>
     public bool SameAs(Block other) =>
         Id == other.Id && Kind == other.Kind && Text == other.Text && ParagraphId == other.ParagraphId
-        && StartsList == other.StartsList && Raw == other.Raw
+        && StartsList == other.StartsList && Raw == other.Raw && IsHeader == other.IsHeader
+        && (Table is null ? other.Table is null : other.Table is not null && Table.SameAs(other.Table))
         && Same(Attrs, other.Attrs) && Same(ListAttrs, other.ListAttrs)
         && Children.Count == other.Children.Count
         && Children.Zip(other.Children).All(pair => pair.First.SameAs(pair.Second));
@@ -209,6 +296,41 @@ internal sealed partial class EditorDocument
 
     public bool SameAs(EditorDocument other) =>
         Blocks.Count == other.Blocks.Count && Blocks.Zip(other.Blocks).All(pair => pair.First.SameAs(pair.Second));
+
+    /// <summary>
+    /// Bring every table in step with its switches: each cell knows whether
+    /// it is a header, and there is a width, or none, for each column.
+    /// </summary>
+    public void RefreshTables()
+    {
+        static void Refresh(List<Block> blocks)
+        {
+            foreach (var block in blocks)
+            {
+                if (block.Kind == BlockKind.Table) RefreshTable(block);
+                else if (block.Children.Count > 0) Refresh(block.Children);
+            }
+        }
+
+        Refresh(Blocks);
+    }
+
+    /// <summary>One table brought in step with its switches.</summary>
+    internal static void RefreshTable(Block table)
+    {
+        var settings = table.Table ??= new TableSettings();
+        var columns = table.Children.Count == 0 ? 0 : table.Children.Max(row => row.Children.Count);
+        if (settings.Widths.Count > columns) settings.Widths.RemoveRange(columns, settings.Widths.Count - columns);
+        while (settings.Widths.Count < columns) settings.Widths.Add(null);
+        for (var row = 0; row < table.Children.Count; row++)
+        {
+            var cells = table.Children[row].Children;
+            for (var column = 0; column < cells.Count; column++)
+            {
+                cells[column].IsHeader = (row == 0 && settings.HeaderRow) || (column == 0 && settings.HeaderColumn);
+            }
+        }
+    }
 
     // Reading and writing the stored document
 
@@ -341,6 +463,18 @@ internal sealed partial class EditorDocument
                 node["type"] = JsonValue.Of("image");
                 attrs["blockId"] = JsonValue.Of(block.Id);
                 break;
+            case BlockKind.Table:
+                return TableNode(block);
+            case BlockKind.TableRow:
+                // Only ever written by its table. Alone it is nothing.
+                return JsonValue.ObjectOf(("type", JsonValue.Of("paragraph")));
+            case BlockKind.TableCell:
+                // Outside a table a cell is its text.
+                node["type"] = JsonValue.Of("paragraph");
+                attrs = new Dictionary<string, JsonValue> { ["blockId"] = JsonValue.Of(block.Id) };
+                var words = block.Text.InlineJson;
+                if (words.Count > 0) node["content"] = JsonValue.ArrayOf(words);
+                break;
             case BlockKind.Unknown:
                 return block.Raw ?? JsonValue.ObjectOf(("type", JsonValue.Of("paragraph")));
             default:
@@ -349,6 +483,68 @@ internal sealed partial class EditorDocument
         }
         if (attrs.Count > 0) node["attrs"] = JsonValue.ObjectOf(attrs);
         return JsonValue.ObjectOf(node);
+    }
+
+    /// <summary>
+    /// A table as its stored node. Which cells are headers comes from the
+    /// table's two switches and each cell's place, and a column's width is
+    /// written on every cell of the column. A cell's attributes are written
+    /// only when they say something: a sheet is thousands of cells.
+    /// </summary>
+    private static JsonValue TableNode(Block block)
+    {
+        var settings = block.Table ?? new TableSettings();
+        var rows = new List<JsonValue>(block.Children.Count);
+        for (var rowIndex = 0; rowIndex < block.Children.Count; rowIndex++)
+        {
+            var row = block.Children[rowIndex];
+            var cells = new List<JsonValue>(row.Children.Count);
+            for (var columnIndex = 0; columnIndex < row.Children.Count; columnIndex++)
+            {
+                var cell = row.Children[columnIndex];
+                var stored = columnIndex < settings.Widths.Count ? settings.Widths[columnIndex] : null;
+                var asHeader = (rowIndex == 0 && settings.HeaderRow) || (columnIndex == 0 && settings.HeaderColumn);
+                // A cell that is as it was when it was last written is
+                // written as it was. Of its attributes only its alignment is
+                // ever changed here, so how many there are and what the
+                // alignment is say whether any has.
+                if (cell.Written is { } written && ReferenceEquals(written.Text, cell.Text) && written.Id == cell.Id
+                    && written.IsHeader == asHeader && written.Width == stored && written.Attrs == cell.Attrs.Count
+                    && written.Align == cell.Align)
+                {
+                    cells.Add(written.Node);
+                    continue;
+                }
+                var attrs = new Dictionary<string, JsonValue>(cell.Attrs);
+                if (stored is { } width) attrs["colwidth"] = JsonValue.ArrayOf([JsonValue.Of(width)]);
+                var paragraph = new Dictionary<string, JsonValue>
+                {
+                    ["type"] = JsonValue.Of("paragraph"),
+                    ["attrs"] = JsonValue.ObjectOf(("blockId", JsonValue.Of(cell.Id))),
+                };
+                var inline = cell.Text.InlineJson;
+                if (inline.Count > 0) paragraph["content"] = JsonValue.ArrayOf(inline);
+                var node = new Dictionary<string, JsonValue>
+                {
+                    ["type"] = JsonValue.Of(asHeader ? "tableHeader" : "tableCell"),
+                    ["content"] = JsonValue.ArrayOf([JsonValue.ObjectOf(paragraph)]),
+                };
+                if (attrs.Count > 0) node["attrs"] = JsonValue.ObjectOf(attrs);
+                var made = (JsonObject)JsonValue.ObjectOf(node) with { KeepsText = true };
+                cell.Written = (cell.Text, cell.Id, asHeader, stored, cell.Attrs.Count, cell.Align, made);
+                cells.Add(made);
+            }
+            var rowNode = new Dictionary<string, JsonValue>
+            {
+                ["type"] = JsonValue.Of("tableRow"),
+                ["content"] = JsonValue.ArrayOf(cells),
+            };
+            if (row.Attrs.Count > 0) rowNode["attrs"] = JsonValue.ObjectOf(row.Attrs);
+            rows.Add(JsonValue.ObjectOf(rowNode));
+        }
+        var tableAttrs = new Dictionary<string, JsonValue>(block.Attrs) { ["blockId"] = JsonValue.Of(block.Id) };
+        return JsonValue.ObjectOf(
+            ("type", JsonValue.Of("table")), ("attrs", JsonValue.ObjectOf(tableAttrs)), ("content", JsonValue.ArrayOf(rows)));
     }
 
     private sealed class Reader(BlockIds ids)
@@ -423,6 +619,7 @@ internal sealed partial class EditorDocument
         private Block Block(JsonValue node, string type)
         {
             var content = node["content"]?.ArrayValue ?? [];
+            if (type == "table" && IsTableOfText(node)) return Table(node);
             if (!BlockTypes.TryGetValue(type, out var kind))
             {
                 return new Block(Id(node["attrs"]?.ObjectValue), BlockKind.Unknown) { Raw = node };
@@ -447,6 +644,83 @@ internal sealed partial class EditorDocument
                     break;
             }
             return block;
+        }
+
+        /// <summary>
+        /// True for a table this editor can hold: rows of cells, none
+        /// merged, each holding paragraphs and nothing else. Any other table
+        /// was made by something that knows more, and is kept as stored.
+        /// </summary>
+        private static bool IsTableOfText(JsonValue node)
+        {
+            if (node["content"]?.ArrayValue is not { Count: > 0 } rows) return false;
+            return rows.All(row =>
+            {
+                if (row["type"]?.StringValue != "tableRow" || row["content"]?.ArrayValue is not { Count: > 0 } cells) return false;
+                return cells.All(cell =>
+                {
+                    if (cell["type"]?.StringValue is not ("tableCell" or "tableHeader")) return false;
+                    foreach (var name in (string[])["colspan", "rowspan"])
+                    {
+                        if (cell["attrs"]?[name] is { } span and not JsonNull && span.IntValue != 1) return false;
+                    }
+                    return (cell["content"]?.ArrayValue ?? []).All(inner => inner["type"]?.StringValue == "paragraph");
+                });
+            });
+        }
+
+        private Block Table(JsonValue node)
+        {
+            var table = new Block(Id(node["attrs"]?.ObjectValue), BlockKind.Table, attrs: Attrs(node, "blockId"));
+            var widths = new List<double?>();
+            // Which cells were stored as headers, row by row.
+            var headers = new List<List<bool>>();
+            var rowNodes = node["content"]?.ArrayValue ?? [];
+            for (var rowIndex = 0; rowIndex < rowNodes.Count; rowIndex++)
+            {
+                var rowNode = rowNodes[rowIndex];
+                var row = new Block(Id(null), BlockKind.TableRow, attrs: Attrs(rowNode));
+                var rowHeaders = new List<bool>();
+                foreach (var cellNode in rowNode["content"]?.ArrayValue ?? [])
+                {
+                    var paragraphs = cellNode["content"]?.ArrayValue ?? [];
+                    // A cell is known by the id of its paragraph, so a link
+                    // to the paragraph is a link to the cell.
+                    var cell = new Block(
+                        Id(paragraphs.Count > 0 ? paragraphs[0]["attrs"]?.ObjectValue : null), BlockKind.TableCell,
+                        attrs: Attrs(cellNode, "colwidth", "colspan", "rowspan"));
+                    var text = new RichText();
+                    for (var index = 0; index < paragraphs.Count; index++)
+                    {
+                        if (index > 0) text += new RichText("\n");
+                        text += RichText.FromInline(paragraphs[index]["content"]?.ArrayValue ?? []);
+                    }
+                    cell.Text = text;
+                    if (rowIndex == 0)
+                    {
+                        var width = cellNode["attrs"]?["colwidth"]?.ArrayValue is { Count: > 0 } stored ? stored[0].DoubleValue : null;
+                        widths.Add(width is > 0 ? width : null);
+                    }
+                    rowHeaders.Add(cellNode["type"]?.StringValue == "tableHeader");
+                    row.Children.Add(cell);
+                }
+                headers.Add(rowHeaders);
+                table.Children.Add(row);
+            }
+
+            // Every row is as long as the longest.
+            var columns = table.Children.Count == 0 ? 0 : table.Children.Max(row => row.Children.Count);
+            foreach (var row in table.Children)
+            {
+                while (row.Children.Count < columns) row.Children.Add(new Block(Id(null), BlockKind.TableCell));
+            }
+            // A header row is one whose every cell was a header. A header
+            // column needs more than one row to be told from a header row.
+            var headerRow = headers.Count > 0 && headers[0].All(isHeader => isHeader);
+            var headerColumn = headers.Count > 1 && headers.All(row => row.Count > 0 && row[0]);
+            table.Table = new TableSettings(headerRow, headerColumn, widths);
+            RefreshTable(table);
+            return table;
         }
     }
 }

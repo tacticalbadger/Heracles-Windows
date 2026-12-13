@@ -517,3 +517,13 @@ fn duplicating_a_page_copies_its_content_and_puts_the_copy_last() {
     assert_eq!(get(&store, &child).parent_id, Some(page.id), "child notes are not copied");
     assert_eq!(children(&store, &copy), Vec::<String>::new());
 }
+
+#[test]
+fn a_pdf_is_not_made_like_other_notes() {
+    let (_dir, store) = open();
+    let refused = store.create_note(NewNote { kind: Some(NoteKind::Pdf), ..NewNote::default() });
+    assert!(
+        matches!(&refused, Err(CoreError::Invalid(why)) if why == "a PDF is imported, not made like other notes"),
+        "{refused:?}"
+    );
+}

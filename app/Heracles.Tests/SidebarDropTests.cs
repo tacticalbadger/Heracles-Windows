@@ -64,6 +64,69 @@ public sealed class SidebarDropTests
         return landing is null ? null : $"{landing.ParentId ?? "-"}/{landing.BeforeId ?? "-"}";
     }
 
+    /// <summary>Where notes that are not in the library yet, files being imported, would land: as <see cref="Land"/> says it.</summary>
+    private static string? LandNew(string key, DropZone zone, params string[] collapsed)
+    {
+        var rows = Rows(collapsed);
+        var over = rows.ToList().FindIndex(row => row.Key == key);
+        Assert.True(over >= 0, $"no row {key}");
+        var landing = SidebarDrop.LandingOfNew(rows, over, zone, Sample);
+        return landing is null ? null : $"{landing.ParentId ?? "-"}/{landing.BeforeId ?? "-"}";
+    }
+
+    [Fact]
+    public void NewNotesLandWhereANoteWould()
+    {
+        // On a row that holds notes: inside it, at the end. Between two rows: at the line.
+        Assert.Equal("plans/-", LandNew("note:plans", DropZone.On));
+        Assert.Equal("garden/-", LandNew("note:garden", DropZone.On));
+        Assert.Equal("home/-", LandNew("notebook:home", DropZone.On));
+        Assert.Equal("plans/budget", LandNew("note:budget", DropZone.Above));
+        Assert.Equal("plans/budget", LandNew("note:trip", DropZone.Below));
+        Assert.Equal("plans/-", LandNew("note:budget", DropZone.Below));
+        // Under an open row: inside it, first.
+        Assert.Equal("plans/trip", LandNew("note:plans", DropZone.Below));
+        // On a to-do list: beside it, after it.
+        Assert.Equal("work/issues", LandNew("note:chores", DropZone.On));
+        Assert.Equal("work/ideas", LandNew("note:issues", DropZone.Below));
+        // Nothing of what a note that is there may not do applies: a new
+        // note is under nothing, and is nowhere yet to be let go beside.
+        Assert.Equal("plans/trip", LandNew("note:trip", DropZone.Above));
+    }
+
+    [Fact]
+    public void NewNotesDoNotLandOnAHeadingOrOutsideTheTree()
+    {
+        var rows = Rows();
+        foreach (var row in rows.Where(row => !(row.Key.StartsWith("note:") || row.Key.StartsWith("notebook:"))))
+        {
+            var over = rows.ToList().IndexOf(row);
+            Assert.All(new[] { DropZone.Above, DropZone.On, DropZone.Below }, zone => Assert.Null(SidebarDrop.LandingOfNew(rows, over, zone, Sample)));
+        }
+        // Favorites, archive and trash each have a row that is not of the tree.
+        Assert.Contains(rows, row => row.Key == "favorite:trip");
+        Assert.Contains(rows, row => row.Key == "archived:old");
+        Assert.Contains(rows, row => row.Key == "trashed:scrap");
+        Assert.Null(SidebarDrop.LandingOfNew(rows, -1, DropZone.On, Sample));
+        Assert.Null(SidebarDrop.LandingOfNew(rows, rows.Count, DropZone.On, Sample));
+    }
+
+    [Fact]
+    public void AWhiteboardAndAPdfHoldNoNotes()
+    {
+        Assert.False(NoteKind.Whiteboard.HoldsNotes());
+        Assert.False(NoteKind.Pdf.HoldsNotes());
+        Assert.False(NoteKind.TodoList.HoldsNotes());
+        Assert.True(NoteKind.Page.HoldsNotes() && NoteKind.Section.HoldsNotes() && NoteKind.Notebook.HoldsNotes());
+        // So neither has a middle to be dropped on, and a note let go on one lands beside it.
+        Note[] notes = [Note("book", NoteKind.Notebook), Note("board", NoteKind.Whiteboard, parent: "book", at: 0), Note("file", NoteKind.Pdf, parent: "book", at: 1), Note("page", parent: "book", at: 2)];
+        var library = new Library(notes);
+        var rows = SidebarRows.For(library, new HashSet<string>());
+        var over = rows.ToList().FindIndex(row => row.Key == "note:board");
+        var landing = SidebarDrop.Landing(library.Note("page")!, rows, over, DropZone.On, library);
+        Assert.Equal(("book", "file"), (landing?.ParentId, landing?.BeforeId));
+    }
+
     [Fact]
     public void LetGoBetweenTwoRowsItGoesThere()
     {

@@ -389,8 +389,10 @@ function New-Package {
     }
     # Licenses\Unicode.txt: the list of emoji in the core is made from
     # Unicode's data files, whose license asks that its notice goes with
-    # every copy.
-    foreach ($needed in 'Heracles.exe', 'Heracles.dll', 'heracles_core.dll', 'Emoji.Wpf.dll', 'Heracles.png', 'Licenses\Unicode.txt') {
+    # every copy. pdfium.dll reads, draws and writes PDFs, and is its
+    # authors': their notices are Licenses\PDFium.txt. Without the library
+    # a copy could show no PDF and write no whiteboard out as one.
+    foreach ($needed in 'Heracles.exe', 'Heracles.dll', 'heracles_core.dll', 'Emoji.Wpf.dll', 'Heracles.png', 'Licenses\Unicode.txt', 'pdfium.dll', 'Licenses\PDFium.txt') {
         if (-not (Test-Path (Join-Path $stage $needed))) { throw "the package is missing $needed" }
     }
     # Where updates come from and the key they are checked against, beside

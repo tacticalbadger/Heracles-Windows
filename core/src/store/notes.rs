@@ -3,18 +3,26 @@
 use super::images::referenced_images;
 use super::tasks::{copy_board, seed_default_columns};
 use super::{Changes, Store, new_id, now, query_ids, query_optional};
-use crate::doc::Document;
+use crate::doc::{Document, Node};
 use crate::error::{CoreError, Result};
 use crate::model::{NewNote, Note, NoteKind, StoredDocument};
 use rusqlite::{Connection, Row, params};
 
-/// The second of these is the note's kind as the app is told it. The GitHub
-/// board is stored as the to-do list it is underneath, and told apart by its
-/// row in `github_board`. Read from the table `notes` under its own name.
-const NOTE_COLUMNS: &str = "id, \
-     CASE WHEN EXISTS (SELECT 1 FROM github_board WHERE github_board.note_id = notes.id) \
-          THEN 'githubboard' ELSE kind END, \
-     parent_id, title, icon, position, favorited, archived, trashed, created_at, updated_at";
+/// A note's kind as the app is told it. The GitHub board is stored as the
+/// to-do list it is underneath, and told apart by its row in `github_board`.
+/// A PDF is stored as a page, and told apart by its row in `note_files`,
+/// and a whiteboard by its row in `whiteboards`.
+/// Read from the table `notes` under its own name.
+pub(super) const NOTE_KIND: &str = "CASE \
+     WHEN EXISTS (SELECT 1 FROM github_board WHERE github_board.note_id = notes.id) THEN 'githubboard' \
+     WHEN EXISTS (SELECT 1 FROM note_files WHERE note_files.note_id = notes.id) THEN 'pdf' \
+     WHEN EXISTS (SELECT 1 FROM whiteboards WHERE whiteboards.note_id = notes.id) THEN 'whiteboard' \
+     ELSE notes.kind END";
+
+/// What `note_from_row` reads, in its order.
+fn note_columns() -> String {
+    format!("id, {NOTE_KIND}, parent_id, title, icon, position, favorited, archived, trashed, created_at, updated_at")
+}
 
 /// A note and everything under it, the note itself first.
 const SUBTREE: &str = "WITH RECURSIVE subtree(id) AS (
@@ -43,7 +51,7 @@ pub(crate) fn note_from_row(row: &Row<'_>) -> rusqlite::Result<Note> {
 }
 
 pub(crate) fn find_note(connection: &Connection, id: &str) -> Result<Option<Note>> {
-    let sql = format!("SELECT {NOTE_COLUMNS} FROM notes WHERE id = ?1");
+    let sql = format!("SELECT {} FROM notes WHERE id = ?1", note_columns());
     query_optional(connection, &sql, [id], note_from_row)
 }
 
@@ -174,7 +182,7 @@ impl Store {
     /// Every note, most recently changed first, without content.
     pub fn list_notes(&self) -> Result<Vec<Note>> {
         self.read(|connection| {
-            let sql = format!("SELECT {NOTE_COLUMNS} FROM notes ORDER BY updated_at DESC, key DESC");
+            let sql = format!("SELECT {} FROM notes ORDER BY updated_at DESC, key DESC", note_columns());
             let mut statement = connection.prepare(&sql)?;
             let notes = statement.query_map([], note_from_row)?.collect::<rusqlite::Result<Vec<Note>>>()?;
             Ok(notes)
@@ -194,6 +202,10 @@ impl Store {
                 // There is one to a library, with columns of its own.
                 return Err(CoreError::invalid("the GitHub board is opened, not made like other notes"));
             }
+            if kind == NoteKind::Pdf {
+                // It is a file first: there is nothing to show without one.
+                return Err(CoreError::invalid("a PDF is imported, not made like other notes"));
+            }
             let title = new.title.as_deref().map(str::trim).filter(|title| !title.is_empty());
             let parent_id = match (kind, new.parent_id) {
                 (NoteKind::Notebook, _) => None,
@@ -203,6 +215,8 @@ impl Store {
             let document = match (&new.content, kind) {
                 (Some(content), _) => Some(Document::from_json(content)?),
                 (None, NoteKind::Page) => Some(Document::empty()),
+                // A board with nothing on it yet.
+                (None, NoteKind::Whiteboard) => Some(Document { root: Node::new("doc") }),
                 (None, _) => None,
             };
 
@@ -219,6 +233,9 @@ impl Store {
                     now: &now(),
                 },
             )?;
+            if kind == NoteKind::Whiteboard {
+                tx.execute("INSERT INTO whiteboards (note_id) VALUES (?1)", [&id])?;
+            }
             if let Some(document) = document {
                 self.write_document(tx, &id, document)?;
             }
@@ -329,6 +346,8 @@ impl Store {
             };
             // Foreign keys remove the subtree, its documents, and its board.
             tx.execute("DELETE FROM notes WHERE id = ?1", [id])?;
+            // A PDF's file goes with the last note that showed it.
+            self.forget_unshown_files(tx, changes)?;
             changes.deleted(&deleted);
             Ok(deleted)
         })
@@ -349,6 +368,7 @@ impl Store {
                 [],
             )?;
             tx.execute("DELETE FROM notes WHERE trashed = 1", [])?;
+            self.forget_unshown_files(tx, changes)?;
             ensure_notebook(tx, changes)?;
             changes.deleted(&deleted);
             Ok(deleted)
@@ -398,6 +418,17 @@ impl Store {
                  SELECT ?2, hash FROM document_images WHERE note_id = ?1",
                 params![id, copy_id],
             )?;
+            // A copy of a PDF shows the same file.
+            tx.execute(
+                "INSERT INTO note_files (note_id, hash, copyable)
+                 SELECT ?2, hash, copyable FROM note_files WHERE note_id = ?1",
+                params![id, copy_id],
+            )?;
+            // A copy of a whiteboard is one too.
+            tx.execute(
+                "INSERT INTO whiteboards (note_id) SELECT ?2 FROM whiteboards WHERE note_id = ?1",
+                params![id, copy_id],
+            )?;
             if note.kind == NoteKind::TodoList {
                 copy_board(tx, id, &copy_id)?;
             }
@@ -421,6 +452,22 @@ impl Store {
             )?;
             let (content, revision) = stored.unwrap_or_else(|| (Document::empty().to_json(), 0));
             Ok(Some(StoredDocument { note_id: note_id.to_string(), content, revision }))
+        })
+    }
+}
+
+impl Store {
+    /// The note that comes after this one among those that share its
+    /// parent, if any does.
+    pub(crate) fn next_sibling(&self, note: &Note) -> Result<Option<String>> {
+        self.read(|connection| {
+            let siblings = query_ids(
+                connection,
+                &format!("SELECT id FROM notes WHERE parent_id IS ?1 {SIBLING_ORDER}"),
+                [&note.parent_id],
+            )?;
+            let place = siblings.iter().position(|sibling| *sibling == note.id);
+            Ok(place.and_then(|place| siblings.get(place + 1).cloned()))
         })
     }
 }
@@ -481,7 +528,10 @@ impl Store {
     /// content equal to what is stored changes nothing and announces nothing.
     pub fn save_document(&self, note_id: &str, content: &str, origin: Option<&str>) -> Result<StoredDocument> {
         self.write(|tx, changes| {
-            require_note(tx, note_id)?;
+            if require_note(tx, note_id)?.kind == NoteKind::Pdf {
+                // Its document is what the PDF says, for the search.
+                return Err(CoreError::invalid("a PDF's text cannot be changed"));
+            }
             let document = Document::from_json(content)?;
             let (stored, changed) = self.write_document(tx, note_id, document)?;
             if changed {

@@ -86,6 +86,19 @@ internal static class SidebarDrop
             : NoteLanding(dragged, target, rows, over, zone, library);
     }
 
+    /// <summary>
+    /// Where notes that are not in the library yet would land: files being
+    /// imported, let go at a place in the sidebar. They land where a page
+    /// dragged there would.
+    /// </summary>
+    public static SidebarLanding? LandingOfNew(IReadOnlyList<SidebarRow> rows, int over, DropZone zone, Library library)
+    {
+        if (over < 0 || over >= rows.Count) return null;
+        var row = rows[over];
+        if (row.Note is not { } target || !(row.Key.StartsWith("note:") || row.Key.StartsWith("notebook:"))) return null;
+        return NoteLanding(null, target, rows, over, zone, library);
+    }
+
     /// <summary>A notebook goes among the notebooks and nowhere else.</summary>
     private static SidebarLanding? NotebookLanding(Note dragged, IReadOnlyList<SidebarRow> rows, int over, DropZone zone)
     {
@@ -104,7 +117,8 @@ internal static class SidebarDrop
         return new SidebarLanding(null, beforeId, null, place);
     }
 
-    private static SidebarLanding? NoteLanding(Note dragged, Note target, IReadOnlyList<SidebarRow> rows, int over, DropZone zone, Library library)
+    /// <param name="dragged">Null for a note that is not in the library yet.</param>
+    private static SidebarLanding? NoteLanding(Note? dragged, Note target, IReadOnlyList<SidebarRow> rows, int over, DropZone zone, Library library)
     {
         var row = rows[over];
         string parentId;
@@ -167,7 +181,7 @@ internal static class SidebarDrop
         }
 
         // Never inside itself, or inside anything under itself.
-        if (library.Path(parentId).Any(note => note.Id == dragged.Id)) return null;
+        if (dragged is not null && library.Path(parentId).Any(note => note.Id == dragged.Id)) return null;
         if (library.Note(parentId) is not { } holder || !holder.Kind.HoldsNotes()) return null;
         return new SidebarLanding(parentId, beforeId, onKey, lineAt, lineDepth);
     }
@@ -177,8 +191,8 @@ internal static class SidebarDrop
     /// note: let go just above itself it stays where it is, which is before
     /// the row after it.
     /// </summary>
-    private static string? Skip(Note? neighbour, Note dragged, Func<Note?> afterIt) =>
-        neighbour?.Id == dragged.Id ? afterIt()?.Id : neighbour?.Id;
+    private static string? Skip(Note? neighbour, Note? dragged, Func<Note?> afterIt) =>
+        dragged is not null && neighbour?.Id == dragged.Id ? afterIt()?.Id : neighbour?.Id;
 
     /// <summary>The note listed after one, under the same parent. Null for the last.</summary>
     private static Note? NextSibling(Library library, Note? note)

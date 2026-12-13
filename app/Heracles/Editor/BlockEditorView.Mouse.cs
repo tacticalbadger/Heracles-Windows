@@ -82,7 +82,8 @@ internal sealed partial class BlockEditorView
 
     public void ShowHandle(Point point)
     {
-        if (BlockViewAt(point) is not { } view || FrameOf(view) is not { } frame)
+        // A card has no room beside its text for one.
+        if (IsInCard || BlockViewAt(point) is not { } view || FrameOf(view) is not { } frame)
         {
             HideHandle();
             return;
@@ -198,8 +199,11 @@ internal sealed partial class BlockEditorView
         editor.CloseSlashMenu();
         if (rootViews.Count > 0 && FrameOf(rootViews[^1]) is { } last && point.Y > last.Bottom)
         {
-            // Below the note: carry on writing at its end.
-            editor.FocusEnd();
+            // Below the note: carry on writing at its end. In a card, after
+            // the text it has: a sticky note is mostly empty, and a click
+            // there is how a person goes back to it.
+            if (IsInCard) editor.CaretAtEnd();
+            else editor.FocusEnd();
             return;
         }
         if (BlockViewAt(point, nearest: true) is not { } view || FrameOf(view) is not { } frame)

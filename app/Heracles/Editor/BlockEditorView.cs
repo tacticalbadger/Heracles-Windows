@@ -17,6 +17,9 @@ internal sealed partial class BlockEditorView : HandLaidView
     private readonly List<TextHoldingView> live = [];
     private List<BlockView> rootViews = [];
     private Dictionary<string, BlockView> views = [];
+
+    /// <summary>The view of the table each cell is in. A cell has a view of its own only while it is in sight.</summary>
+    private Dictionary<string, TableBlockView> cellOwners = [];
     private IReadOnlyList<string> selectedBlocks = [];
     private IReadOnlyList<string> pendingBlocks = [];
     private DispatcherTimer? flashTimer;
@@ -103,6 +106,7 @@ internal sealed partial class BlockEditorView : HandLaidView
     {
         var old = new Dictionary<string, BlockView>(views);
         var current = new Dictionary<string, BlockView>();
+        var owners = new Dictionary<string, TableBlockView>();
 
         List<BlockView> Build(List<Block> blocks, HandLaidView container)
         {
@@ -129,7 +133,19 @@ internal sealed partial class BlockEditorView : HandLaidView
                 view.Visibility = Visibility.Visible;
                 view.Configure(block, number);
                 container.Hold(view);
-                view.SetChildViews(Build(block.Children, view));
+                if (view is TableBlockView table)
+                {
+                    // A table's view shows its rows and cells itself.
+                    view.SetChildViews([]);
+                    foreach (var row in block.Children)
+                    {
+                        foreach (var cell in row.Children) owners[cell.Id] = table;
+                    }
+                }
+                else
+                {
+                    view.SetChildViews(Build(block.Children, view));
+                }
                 built.Add(view);
                 current[block.Id] = view;
             }
@@ -140,28 +156,71 @@ internal sealed partial class BlockEditorView : HandLaidView
         foreach (var stale in old.Values)
         {
             (stale as TextHoldingView)?.Deactivate();
+            (stale as TableBlockView)?.GiveUp();
             (VisualTreeHelper.GetParent(stale) as HandLaidView)?.Release(stale);
         }
-        live.RemoveAll(view => !ReferenceEquals(current.GetValueOrDefault(view.Block.Id), view));
+        live.RemoveAll(view => !ReferenceEquals(current.GetValueOrDefault(view.Block.Id), view)
+            && !(owners.TryGetValue(view.Block.Id, out var owner) && ReferenceEquals(owner.CellView(view.Block.Id), view)));
         views = current;
+        cellOwners = owners;
         // What floats stays above the blocks.
         Raise(overlay);
         RaiseFloating();
-        Raise(SlashMenu);
+        if (!slashIsOutside) Raise(SlashMenu);
         InvalidateMeasure();
     }
 
-    public BlockView? BlockViewFor(string id) => views.GetValueOrDefault(id);
+    /// <summary>The view of a block. For a cell of a table, its own view while it is in sight.</summary>
+    public BlockView? BlockViewFor(string id) => views.GetValueOrDefault(id) ?? cellOwners.GetValueOrDefault(id)?.CellView(id);
 
     /// <summary>The text box of a block, if it is the one that has it.</summary>
-    public BlockTextBox? TextBoxFor(string id) => views.GetValueOrDefault(id)?.TextBox;
+    public BlockTextBox? TextBoxFor(string id) => BlockViewFor(id)?.TextBox;
+
+    /// <summary>The view of the table a block is, or is a cell of.</summary>
+    public TableBlockView? TableHolding(string id) => views.GetValueOrDefault(id) as TableBlockView ?? cellOwners.GetValueOrDefault(id);
 
     /// <summary>Give a block the text box, so the caret can be put in it. Null for a block with no text, or none.</summary>
     public BlockTextBox? EnsureTextBox(string id)
     {
-        if (views.GetValueOrDefault(id) is not TextHoldingView view || !view.Block.HasText) return null;
+        // A cell that is out of sight is given its view for the purpose.
+        var found = views.GetValueOrDefault(id) ?? cellOwners.GetValueOrDefault(id)?.EnsureCell(id);
+        if (found is not TextHoldingView view || !view.Block.HasText) return null;
         if (!live.Contains(view)) live.Add(view);
         return view.Activate();
+    }
+
+    /// <summary>
+    /// A text box was typed in: whatever shows that block takes note, so
+    /// that it does not write the same text back.
+    /// </summary>
+    public void NoteShown(Block block)
+    {
+        (BlockViewFor(block.Id) as TextHoldingView)?.NoteShown(block);
+        cellOwners.GetValueOrDefault(block.Id)?.NoteShown();
+    }
+
+    /// <summary>The caret moved: a table shows its two buttons while the caret is in it.</summary>
+    public void CaretMoved(EditorSelection selection)
+    {
+        var inside = selection is EditorSelection.InText text ? cellOwners.GetValueOrDefault(text.Block) : null;
+        foreach (var table in views.Values.OfType<TableBlockView>()) table.CaretMoved(ReferenceEquals(table, inside));
+    }
+
+    /// <summary>What can be seen of the page changed: a table makes views for the cells that came into sight.</summary>
+    public void ViewportMoved()
+    {
+        foreach (var table in views.Values.OfType<TableBlockView>()) table.ViewportMoved();
+    }
+
+    /// <summary>
+    /// The caret's stop at a point: the block there, or where that is a
+    /// table, the cell there.
+    /// </summary>
+    public string? StopAt(Point point, bool nearest)
+    {
+        if (BlockViewAt(point, nearest: nearest) is not { } view) return null;
+        if (view is not TableBlockView table) return view.Block.Id;
+        return table.CellAt(TranslatePoint(point, table)) ?? view.Block.Id;
     }
 
     /// <summary>Put static text back wherever a text box is, except in one block.</summary>
@@ -179,7 +238,13 @@ internal sealed partial class BlockEditorView : HandLaidView
     // Frames
 
     /// <summary>A block's frame on the page. Null for a block that is not there, or is folded away.</summary>
-    public Rect? FrameOf(string id) => views.GetValueOrDefault(id) is { } view ? FrameOf(view) : null;
+    public Rect? FrameOf(string id)
+    {
+        if (views.GetValueOrDefault(id) is { } view) return FrameOf(view);
+        // A cell: where its table says it is, whether or not it has a view.
+        if (cellOwners.GetValueOrDefault(id) is not { } table || FrameOf(table) is null) return null;
+        return table.FrameOfCell(id) is { } cell ? table.TransformToAncestor(this).TransformBounds(cell) : null;
+    }
 
     internal Rect? FrameOf(BlockView view)
     {
@@ -197,12 +262,19 @@ internal sealed partial class BlockEditorView : HandLaidView
 
     // Layout
 
+    /// <summary>True for the page of a card's editor.</summary>
+    private bool IsInCard => editor.Setting == EditorSetting.Card;
+
+    /// <summary>Room between a card's edge and its text, all round.</summary>
+    public const double CardMargin = 12;
+
     /// <summary>
     /// The text column: as wide as the page allows, up to a comfortable
-    /// reading width, and centred.
+    /// reading width, and centred. In a card, all of it but the margins.
     /// </summary>
-    private static (double X, double Width) Column(double pageWidth)
+    private (double X, double Width) Column(double pageWidth)
     {
+        if (IsInCard) return (CardMargin, Math.Round(Math.Max(pageWidth - CardMargin * 2, 40)));
         var width = Math.Max(Math.Min(EditorTheme.ContentWidth, pageWidth - EditorTheme.Gutter * 2), 120);
         return (Math.Round(Math.Max((pageWidth - width) / 2, EditorTheme.Gutter)), Math.Round(width));
     }
@@ -210,7 +282,7 @@ internal sealed partial class BlockEditorView : HandLaidView
     protected override double LayOut(double width)
     {
         var column = Column(width);
-        var y = EditorTheme.TopPadding;
+        var y = IsInCard ? CardMargin : EditorTheme.TopPadding;
         for (var index = 0; index < rootViews.Count; index++)
         {
             var view = rootViews[index];
@@ -218,11 +290,11 @@ internal sealed partial class BlockEditorView : HandLaidView
             y += Place(view, column.X, y, column.Width);
         }
         // Never shorter than the window, so a click anywhere below the
-        // text lands on the page.
-        var height = Math.Max(y + EditorTheme.BottomPadding, editor.VisibleHeight);
+        // text lands on the page. A card's page is as tall as its text.
+        var height = IsInCard ? y + CardMargin : Math.Max(y + EditorTheme.BottomPadding, editor.VisibleHeight);
         PlaceAt(overlay, new Rect(0, 0, width, height));
         PlaceFloating();
-        if (SlashMenu.Visibility == Visibility.Visible) PlaceAt(SlashMenu, slashFrame);
+        if (SlashMenu.Visibility == Visibility.Visible && !slashIsOutside) PlaceAt(SlashMenu, slashFrame);
         return height;
     }
 
@@ -237,8 +309,16 @@ internal sealed partial class BlockEditorView : HandLaidView
         if (!box.IsDescendantOf(this)) return;
         var anchor = box.PointerAt(offset).GetCharacterRect(System.Windows.Documents.LogicalDirection.Forward);
         if (anchor.IsEmpty) anchor = new Rect(0, 0, 0, 20);
-        var corner = box.TranslatePoint(anchor.TopLeft, this);
         var size = SlashMenu.FittingSize;
+        if (HostHolds(box))
+        {
+            // Somewhere else has been named to show it: over a whiteboard,
+            // at its own size whatever the zoom.
+            PlaceSlashMenuIn(editor.FloatingHost!()!, box, anchor, size);
+            return;
+        }
+        TakeSlashMenuBack();
+        var corner = box.TranslatePoint(anchor.TopLeft, this);
         var x = Math.Min(corner.X, Math.Max(RenderSize.Width - size.Width - 8, 0));
         var y = corner.Y + anchor.Height + 6;
         var top = editor.ScrollView.VerticalOffset;
@@ -250,9 +330,66 @@ internal sealed partial class BlockEditorView : HandLaidView
         InvalidateMeasure();
     }
 
+    /// <summary>True while the slash menu is in a panel that is not this page: see <see cref="BlockEditorController.FloatingHost"/>.</summary>
+    private bool slashIsOutside;
+
+    /// <summary>Whether a panel named to show the slash menu has a common root with a text box, so that one can be placed by the other.</summary>
+    private bool HostHolds(BlockTextBox box)
+    {
+        if (editor.FloatingHost?.Invoke() is not { } host) return false;
+        DependencyObject root = host;
+        while (VisualTreeHelper.GetParent(root) is { } parent) root = parent;
+        return root is Visual top && box.IsDescendantOf(top);
+    }
+
+    private void PlaceSlashMenuIn(System.Windows.Controls.Canvas host, BlockTextBox box, Rect anchor, Size size)
+    {
+        if (!slashIsOutside)
+        {
+            Release(SlashMenu);
+            slashIsOutside = true;
+        }
+        if (!ReferenceEquals(VisualTreeHelper.GetParent(SlashMenu), host))
+        {
+            (VisualTreeHelper.GetParent(SlashMenu) as System.Windows.Controls.Panel)?.Children.Remove(SlashMenu);
+            host.Children.Add(SlashMenu);
+        }
+        var top = box.TranslatePoint(anchor.TopLeft, host);
+        var bottom = box.TranslatePoint(anchor.BottomLeft, host);
+        var room = new Size(host.ActualWidth > 0 ? host.ActualWidth : double.PositiveInfinity, host.ActualHeight > 0 ? host.ActualHeight : double.PositiveInfinity);
+        var x = Math.Min(Math.Max(top.X, 8), Math.Max(room.Width - size.Width - 8, 0));
+        var y = bottom.Y + 6;
+        if (y + size.Height > room.Height && top.Y - size.Height - 6 >= 0) y = top.Y - size.Height - 6;
+        y = Math.Min(Math.Max(y, 0), Math.Max(room.Height - size.Height, 0));
+        System.Windows.Controls.Canvas.SetLeft(SlashMenu, x);
+        System.Windows.Controls.Canvas.SetTop(SlashMenu, y);
+        SlashMenu.Width = size.Width;
+        SlashMenu.Height = size.Height;
+    }
+
+    /// <summary>The page was taken out of what it was in: nothing of a card that is gone is left over the canvas.</summary>
+    protected override void OnVisualParentChanged(DependencyObject oldParent)
+    {
+        base.OnVisualParentChanged(oldParent);
+        if (VisualTreeHelper.GetParent(this) is null) TakeSlashMenuBack();
+    }
+
+    /// <summary>The slash menu, back in the page, where it is laid out by hand.</summary>
+    internal void TakeSlashMenuBack()
+    {
+        if (!slashIsOutside) return;
+        slashIsOutside = false;
+        (VisualTreeHelper.GetParent(SlashMenu) as System.Windows.Controls.Panel)?.Children.Remove(SlashMenu);
+        SlashMenu.ClearValue(WidthProperty);
+        SlashMenu.ClearValue(HeightProperty);
+        Hold(SlashMenu);
+    }
+
     protected override void DidLayOut()
     {
         RefreshOverlay();
+        // Only now is it known where each table is on the page.
+        ViewportMoved();
         editor.PageDidLayout();
     }
 
@@ -387,6 +524,7 @@ internal sealed record SlashCommand(string Title, string Detail, string Glyph, B
         new("Toggle heading 1", "Folding heading", ">H1", BlockTarget.ToggleHeading(1), "collapsible", "collapse", "fold", "header"),
         new("Toggle heading 2", "Folding heading", ">H2", BlockTarget.ToggleHeading(2), "collapsible", "collapse", "fold", "header"),
         new("Toggle heading 3", "Folding heading", ">H3", BlockTarget.ToggleHeading(3), "collapsible", "collapse", "fold", "header"),
+        new("Table", "Rows and columns", "#", BlockTarget.Table, "grid", "rows", "columns", "spreadsheet"),
         new("Divider", "A line across the page", "—", BlockTarget.Divider, "separator", "line", "rule", "hr"),
         new("Code", "A block of code", "{ }", BlockTarget.Code, "snippet", "pre"),
     ];

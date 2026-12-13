@@ -407,16 +407,185 @@ fn generic_containers_become_paragraph_boundaries() {
     );
 }
 
+// ─── Tables ─────────────────────────────────────────────────────────────────
+
+fn text(text: &str) -> Value {
+    json!({"type": "paragraph", "content": [{"type": "text", "text": text}]})
+}
+
+fn cell(kind: &str, content: &str) -> Value {
+    if content.is_empty() {
+        json!({"type": kind, "content": [{"type": "paragraph"}]})
+    } else {
+        json!({"type": kind, "content": [text(content)]})
+    }
+}
+
+/// The text of each cell of a table, row by row.
+fn cells(table: &Value) -> Vec<Vec<String>> {
+    assert_eq!(table["type"], json!("table"), "{table}");
+    let said = |cell: &Value| {
+        let inline = cell["content"][0]["content"].as_array().cloned().unwrap_or_default();
+        inline.iter().map(|node| node["text"].as_str().unwrap_or("⏎")).collect::<String>()
+    };
+    table["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["content"].as_array().unwrap().iter().map(said).collect())
+        .collect()
+}
+
 #[test]
-fn tables_flatten_to_one_paragraph_per_cell() {
+fn a_table_of_text_becomes_a_table() {
     assert_eq!(
-        blocks("<table><thead><tr><th>h</th></tr></thead><tbody><tr><td>a</td><td>b</td></tr></tbody></table>"),
-        json!([
-            {"type": "paragraph", "content": [{"type": "text", "text": "h"}]},
-            {"type": "paragraph", "content": [{"type": "text", "text": "a"}]},
-            {"type": "paragraph", "content": [{"type": "text", "text": "b"}]},
-        ])
+        blocks("<table><thead><tr><th>h</th><th>k</th></tr></thead><tbody><tr><td>a</td><td><b>b</b></td></tr></tbody></table>"),
+        json!([{"type": "table", "content": [
+            {"type": "tableRow", "content": [cell("tableHeader", "h"), cell("tableHeader", "k")]},
+            {"type": "tableRow", "content": [
+                cell("tableCell", "a"),
+                {"type": "tableCell", "content": [{"type": "paragraph", "content": [
+                    {"type": "text", "text": "b", "marks": [{"type": "bold"}]}]}]},
+            ]},
+        ]}])
     );
+}
+
+#[test]
+fn rows_outside_any_section_and_in_a_foot_are_rows_too() {
+    let value = blocks("<table><tr><td>a</td><td>b</td></tr><tfoot><tr><td>c</td><td>d</td></tr></tfoot></table>");
+    assert_eq!(cells(&value[0]), [["a", "b"], ["c", "d"]]);
+}
+
+#[test]
+fn a_table_with_one_column_or_one_row_is_read_as_its_contents() {
+    // A row of one cell over a row of two is two columns. One column is not.
+    assert_eq!(
+        blocks("<table><thead><tr><th>h</th></tr></thead><tbody><tr><td>a</td></tr><tr><td>b</td></tr></tbody></table>"),
+        json!([text("h"), text("a"), text("b")])
+    );
+    assert_eq!(blocks("<table><tr><td>a</td><td>b</td><td>c</td></tr></table>"), json!([text("a"), text("b"), text("c")]));
+}
+
+#[test]
+fn a_table_holding_a_picture_is_read_as_its_contents_and_keeps_the_picture() {
+    let value = blocks(
+        r#"<table><tr><td>a</td><td><img src="https://e.com/p.png"></td></tr><tr><td>c</td><td>d</td></tr></table>"#,
+    );
+    let kinds: Vec<&str> = value.as_array().unwrap().iter().map(|block| block["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["paragraph", "image", "paragraph", "paragraph"]);
+}
+
+#[test]
+fn a_table_holding_a_table_is_read_as_its_contents_and_the_inner_one_is_a_table() {
+    let inner = "<table><tr><td>1</td><td>2</td></tr><tr><td>3</td><td>4</td></tr></table>";
+    let value = blocks(&format!("<table><tr><td>menu</td><td>{inner}</td></tr><tr><td>foot</td><td>er</td></tr></table>"));
+    let kinds: Vec<&str> = value.as_array().unwrap().iter().map(|block| block["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["paragraph", "table", "paragraph", "paragraph"]);
+    assert_eq!(cells(&value[1]), [["1", "2"], ["3", "4"]]);
+}
+
+#[test]
+fn a_table_marked_for_layout_is_read_as_its_contents() {
+    for role in ["presentation", "NONE"] {
+        let value = blocks(&format!(
+            r#"<table role="{role}"><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>"#
+        ));
+        assert_eq!(value, json!([text("a"), text("b"), text("c"), text("d")]), "{role}");
+    }
+}
+
+#[test]
+fn merged_cells_are_undone() {
+    let value = blocks(
+        "<table><tr><td colspan=2>a</td><td rowspan=2>b</td></tr><tr><td>c</td><td>d</td></tr></table>",
+    );
+    assert_eq!(cells(&value[0]), [["a", "", "b"], ["c", "d", ""]]);
+}
+
+#[test]
+fn a_cell_under_a_merged_one_goes_in_the_next_free_column() {
+    let value = blocks("<table><tr><td rowspan=2>a</td><td>b</td></tr><tr><td>c</td></tr></table>");
+    assert_eq!(cells(&value[0]), [["a", "b"], ["", "c"]]);
+}
+
+#[test]
+fn a_span_made_to_do_harm_is_clipped() {
+    let started = std::time::Instant::now();
+    let value = blocks(
+        r#"<table><tr><td colspan="100000" rowspan="65534">a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>"#,
+    );
+    let table = &value[0];
+    assert_eq!(table["content"].as_array().unwrap().len(), 2, "a span reaches no further than the rows there are");
+    assert_eq!(table["content"][0]["content"].as_array().unwrap().len(), 50);
+    assert!(started.elapsed().as_secs() < 2);
+}
+
+#[test]
+fn a_cells_alignment_comes_from_align_or_text_align() {
+    let value = blocks(
+        r#"<table><tr><td align="RIGHT">a</td><td style="text-align: center">b</td></tr>
+           <tr><td style="text-align:justify">c</td><td>d</td></tr></table>"#,
+    );
+    let row = |index: usize| value[0]["content"][index]["content"].clone();
+    assert_eq!(row(0)[0]["attrs"], json!({"align": "right"}));
+    assert_eq!(row(0)[1]["attrs"], json!({"align": "center"}));
+    assert!(row(1)[0].get("attrs").is_none());
+    assert!(row(1)[1].get("attrs").is_none());
+}
+
+#[test]
+fn blocks_in_a_cell_become_lines_of_it() {
+    let value = blocks("<table><tr><td><p>one</p><ul><li>two</li></ul></td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>");
+    assert_eq!(
+        value[0]["content"][0]["content"][0]["content"][0]["content"],
+        json!([{"type": "text", "text": "one"}, {"type": "hardBreak"}, {"type": "text", "text": "• two"}])
+    );
+}
+
+#[test]
+fn a_caption_goes_before_the_table() {
+    let value = blocks("<table><caption>Prices</caption><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>");
+    assert_eq!(value[0], text("Prices"));
+    assert_eq!(value[1]["type"], json!("table"));
+}
+
+#[test]
+fn hostile_content_in_a_cell_is_still_filtered() {
+    let value = blocks(
+        r#"<table><tr><td><a href="javascript:alert(1)" onclick="x()">t</a><script>alert(2)</script></td><td>b</td></tr>
+           <tr><td>c</td><td>d</td></tr></table>"#,
+    );
+    assert_eq!(value[0]["content"][0]["content"][0], cell("tableCell", "t"));
+    assert!(!value.to_string().contains("alert"));
+}
+
+#[test]
+fn text_around_a_table_stays_in_its_own_paragraphs() {
+    let value = blocks("before<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>after");
+    assert_eq!(value[0], text("before"));
+    assert_eq!(value[1]["type"], json!("table"));
+    assert_eq!(value[2], text("after"));
+}
+
+#[test]
+fn a_table_past_the_pages_allowance_is_cut_and_says_so() {
+    let rows = "<tr><td>a</td><td>b</td></tr>".repeat(5_001);
+    let value = blocks(&format!("<table>{rows}</table>"));
+    assert_eq!(value[0]["content"].as_array().unwrap().len(), 5_000);
+    assert_eq!(
+        value[1],
+        text("Row 5,001 of the table was left out. A page holds 10,000 cells of tables.")
+    );
+}
+
+#[test]
+fn a_second_table_takes_what_the_first_left() {
+    let rows = |count: usize| "<tr><td>a</td><td>b</td></tr>".repeat(count);
+    let value = blocks(&format!("<table>{}</table><table>{}</table>", rows(4_999), rows(3)));
+    assert_eq!(value[0]["content"].as_array().unwrap().len(), 4_999);
+    assert_eq!(value[1]["content"].as_array().unwrap().len(), 1);
+    assert_eq!(value[2], text("Rows 2 to 3 of the table were left out. A page holds 10,000 cells of tables."));
 }
 
 #[test]
@@ -590,4 +759,29 @@ fn ordinary_nesting_is_not_flattened() {
         node = &node["content"][0];
     }
     assert_eq!(node["content"][0]["content"][0]["text"], json!("inner"));
+}
+
+#[test]
+fn spans_in_every_row_do_not_grow_the_table_without_end() {
+    // Each cell says it covers fifty columns and every row below. Placed as
+    // written, each row would start fifty columns further right than the
+    // last, and every row under it would be made that wide.
+    let rows = r#"<tr><td rowspan="65534" colspan="50">x</td></tr>"#.repeat(600);
+    let started = std::time::Instant::now();
+    let value = blocks(&format!("<table>{rows}</table>"));
+    assert!(started.elapsed().as_secs() < 2);
+
+    assert_eq!(value[0]["content"][0]["content"].as_array().unwrap().len(), 50);
+    assert_eq!(value[0]["content"].as_array().unwrap().len(), 200);
+    assert_eq!(value[1], text("Column 51 of the table was left out. A table holds 50 columns."));
+    assert_eq!(value[2], text("Rows 201 to 600 of the table were left out. A page holds 10,000 cells of tables."));
+}
+
+#[test]
+fn a_cell_past_the_fiftieth_column_of_a_layout_table_is_not_lost() {
+    // Read as its contents, a table keeps every cell, however many to a row.
+    let cells: String = (1..=60).map(|number| format!("<td>c{number}</td>")).collect();
+    let value = blocks(&format!("<table><tr>{cells}</tr></table>"));
+    assert_eq!(value.as_array().unwrap().len(), 60);
+    assert_eq!(value[59], text("c60"));
 }

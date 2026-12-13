@@ -170,6 +170,7 @@ internal sealed class BlockTextBox : RichTextBox
             FontSize = Document.FontSize = font.Size;
             FontWeight = Document.FontWeight = font.Weight;
             paragraph.LineHeight = EditorTheme.LineHeight(block);
+            paragraph.TextAlignment = EditorTheme.Alignment(block);
             paragraph.Inlines.Clear();
             paragraph.Inlines.AddRange(EditorTheme.Inlines(block, emoji: false));
         }

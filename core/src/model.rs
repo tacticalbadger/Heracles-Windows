@@ -11,6 +11,14 @@ pub enum NoteKind {
     /// It is stored as the to-do list it is underneath, and told apart by
     /// its row in `github_board`.
     GithubBoard,
+    /// A PDF kept whole in the library and shown as it is. It is stored as
+    /// the page it is underneath, whose document is the PDF's text, and
+    /// told apart by its row in `note_files`.
+    Pdf,
+    /// A canvas of cards, shapes, arrows and strokes. It is stored as the
+    /// page it is underneath, whose document holds the things on the board,
+    /// and told apart by its row in `whiteboards`.
+    Whiteboard,
 }
 
 impl NoteKind {
@@ -23,6 +31,9 @@ impl NoteKind {
             NoteKind::TodoList => "todolist",
             // What makes it the GitHub board is kept beside the note.
             NoteKind::GithubBoard => "todolist",
+            // What makes it a PDF is kept beside the note too.
+            NoteKind::Pdf => "page",
+            NoteKind::Whiteboard => "page",
         }
     }
 
@@ -36,6 +47,9 @@ impl NoteKind {
             // Never stored: what a note is reported as when it is the
             // GitHub board. See `store/notes.rs`.
             "githubboard" => NoteKind::GithubBoard,
+            // Never stored either: a note that shows a kept file.
+            "pdf" => NoteKind::Pdf,
+            "whiteboard" => NoteKind::Whiteboard,
             _ => NoteKind::Page,
         }
     }
@@ -47,6 +61,8 @@ impl NoteKind {
             NoteKind::Page => "Untitled",
             NoteKind::TodoList => "New todo list",
             NoteKind::GithubBoard => "GitHub Issues",
+            NoteKind::Pdf => "PDF",
+            NoteKind::Whiteboard => "New whiteboard",
         }
     }
 }
@@ -87,6 +103,36 @@ pub struct NewNote {
     /// Document JSON for the new note. `None` gives a page one empty paragraph.
     #[uniffi(default = None)]
     pub content: Option<String>,
+}
+
+/// What an app read from a PDF it is importing. The core reads no PDF: the
+/// system the app runs on has a reader, and this is what it found.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct PdfText {
+    /// The text of each page, in order, lines separated by `\n`. A page
+    /// with no text is an empty string, so that the pages keep their
+    /// numbers.
+    pub pages: Vec<String>,
+    /// Whether the PDF lets its text be copied out of it.
+    pub copyable: bool,
+}
+
+/// The file a note shows instead of an editor: a PDF, kept whole.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NoteFile {
+    pub note_id: String,
+    /// The SHA-256 of the file's bytes, in lowercase hex.
+    pub hash: String,
+    pub mime: String,
+    pub byte_count: i64,
+    /// Whether the file lets its text be copied out of it. When it does
+    /// not, the text is searched and is never made into a page or exported.
+    pub copyable: bool,
+    /// Whether any text was read from it. A scan has none, and neither has
+    /// a PDF that was locked when it was imported.
+    pub has_text: bool,
+    /// Where the file is. `None` if it is gone from the library's folder.
+    pub path: Option<String>,
 }
 
 /// A note's content as stored.

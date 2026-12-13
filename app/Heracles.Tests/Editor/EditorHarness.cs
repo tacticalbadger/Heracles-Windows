@@ -61,12 +61,22 @@ internal sealed class TestHost : IBlockEditorHost
 /// </summary>
 internal sealed class EditorHarness
 {
-    public BlockEditorController Editor { get; } = new(BlockIds.Sequential());
+    public BlockEditorController Editor { get; }
 
     public TestHost Host { get; } = new();
 
+    /// <summary>
+    /// Over an editor that is somewhere already, with whoever answers it
+    /// there: a card's, on a whiteboard. For typing in it and pressing keys.
+    /// </summary>
+    public EditorHarness(BlockEditorController editor)
+    {
+        Editor = editor;
+    }
+
     public EditorHarness(params Block[] blocks)
     {
+        Editor = new BlockEditorController(BlockIds.Sequential());
         Editor.Host = Host;
         Editor.Load(new EditorDocument(blocks).Json);
         Layout();

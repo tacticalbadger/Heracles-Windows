@@ -25,6 +25,35 @@ public sealed class AppModelTests : IDisposable
     private Note Notebook => model.Library.Notebooks[0].Note;
 
     [Fact]
+    public void QuittingLeavesTheLastThingTypedInTheDatabaseFileItself()
+    {
+        var page = model.CreateNote(NoteKind.Page, Notebook.Id);
+        Assert.NotNull(page);
+        // An editor between a keystroke and its save.
+        var content = TestLibrary.Document("typed a moment before quitting");
+        using var held = model.RegisterSaver(() => model.SaveDocument(page.Id, content, null));
+
+        model.PrepareToQuit();
+
+        // What someone has who copies heracles.db and nothing else: not
+        // the log SQLite keeps beside it.
+        var elsewhere = Path.Combine(Path.GetTempPath(), $"heracles-model-tests-{Guid.NewGuid()}");
+        Directory.CreateDirectory(elsewhere);
+        try
+        {
+            File.Copy(Path.Combine(library.Folder, "library", "heracles.db"), Path.Combine(elsewhere, "heracles.db"));
+            using var copy = new Store(elsewhere);
+            Assert.Contains("typed a moment before quitting", copy.GetDocument(page.Id)?.Content);
+        }
+        finally
+        {
+            try { Directory.Delete(elsewhere, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
     public void ItStartsWithTheLibraryAsStored()
     {
         Assert.Single(model.Library.Notebooks);

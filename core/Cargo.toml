@@ -24,6 +24,12 @@ rusqlite = { version = "0.43", features = ["bundled", "backup"] }
 time = "0.3"
 sha2 = "0.11"
 base64 = "0.23"
+# Unpacks the parts of a Word or Excel file. The zip container around them
+# is read by the core itself.
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+# Reads XML into a tree. It refuses a document type and expands nothing
+# from outside the file.
+roxmltree = "0.21"
 
 [dev-dependencies]
 tempfile = "3"

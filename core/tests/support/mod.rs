@@ -5,6 +5,8 @@
 //! and the text. None of it is copied from an answer GitHub gave.
 #![allow(dead_code)]
 
+pub mod office;
+
 use heracles_core::{GithubAnswer, GithubColumn, GithubOutcome, GithubRequest, Note, Store, Task};
 use serde_json::{Value, json};
 use tempfile::TempDir;

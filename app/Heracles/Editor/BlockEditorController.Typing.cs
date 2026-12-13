@@ -18,6 +18,8 @@ internal abstract record EditorFormat
     public sealed record OfEmoji : EditorFormat;
 
     public sealed record OfBlock(BlockTarget Target) : EditorFormat;
+
+    public sealed record OfTable(TableCommand Command) : EditorFormat;
 }
 
 // Editing: undo, typing, keys, marks, links, the slash menu, and whole
@@ -67,6 +69,7 @@ internal sealed partial class BlockEditorController
     private void SelectionMoved()
     {
         if (!isMovingVertically) goalX = null;
+        Page.CaretMoved(Selection);
     }
 
     internal void PageDidLayout()
@@ -125,9 +128,19 @@ internal sealed partial class BlockEditorController
 
     public bool CanRedo => redoStack.Count > 0;
 
+    /// <summary>Whether Undo would do anything: here, or outside when there is nothing left here.</summary>
+    public bool CanUndoAnywhere => CanUndo || OuterUndo?.CanUndo() == true;
+
+    public bool CanRedoAnywhere => CanRedo || OuterUndo?.CanRedo() == true;
+
     public void Undo()
     {
-        if (!IsEditable || undoStack.Count == 0) return;
+        if (!IsEditable) return;
+        if (undoStack.Count == 0)
+        {
+            OuterUndo?.Undo();
+            return;
+        }
         var snapshot = undoStack[^1];
         undoStack.RemoveAt(undoStack.Count - 1);
         redoStack.Add(new Snapshot(Document, Selection));
@@ -136,7 +149,12 @@ internal sealed partial class BlockEditorController
 
     public void Redo()
     {
-        if (!IsEditable || redoStack.Count == 0) return;
+        if (!IsEditable) return;
+        if (redoStack.Count == 0)
+        {
+            OuterUndo?.Redo();
+            return;
+        }
         var snapshot = redoStack[^1];
         redoStack.RemoveAt(redoStack.Count - 1);
         undoStack.Add(new Snapshot(Document, Selection));
@@ -248,6 +266,17 @@ internal sealed partial class BlockEditorController
         {
             Select(EditorSelection.Caret(text.Id, text.Text.Length));
         }
+    }
+
+    /// <summary>
+    /// Put the caret after the last of the note's text. Not the way to its
+    /// end that a page has, which begins a new line to write on: a card
+    /// would grow a line each time it was gone into.
+    /// </summary>
+    public void CaretAtEnd()
+    {
+        if (Document.Stops.LastOrDefault(stop => stop.HasText) is { } last) Select(EditorSelection.Caret(last.Id, last.Text.Length));
+        else FocusEnd();
     }
 
     private static EditorSelection AtStartOf(Block stop) =>
@@ -393,7 +422,7 @@ internal sealed partial class BlockEditorController
     /// <summary>What follows every change to a block's text, however it was made.</summary>
     private void AfterTyping(BlockTextBox box, Block block, string? typed)
     {
-        (Page.BlockViewFor(block.Id) as TextHoldingView)?.NoteShown(block);
+        Page.NoteShown(block);
         Page.HideHandle();
         // While an input method is composing, the text is not final.
         if (!box.IsComposing)
@@ -402,7 +431,8 @@ internal sealed partial class BlockEditorController
             if (typed is not null && start == end && block.Kind != BlockKind.Code && ApplyShortcut(typed, block, end)) return;
             Restyle(box, block);
             Selection = EditorSelection.Text(block.Id, start, end);
-            if (typed == "/" && block.Kind != BlockKind.Code) OpenSlashMenu(box, end);
+            // The slash menu is a menu of blocks, and a cell holds none.
+            if (typed == "/" && block.Kind is not (BlockKind.Code or BlockKind.TableCell)) OpenSlashMenu(box, end);
             UpdateSlashMenu(box);
             UpdateTypingStyle(box);
         }
@@ -511,6 +541,7 @@ internal sealed partial class BlockEditorController
         var plain = modifiers == ModifierKeys.None;
         var shift = modifiers == ModifierKeys.Shift;
         var control = modifiers == ModifierKeys.Control;
+        if (Document.CellPlaceOf(id) is { } place && CellKey(box, place, key, modifiers) is { } handled) return handled;
 
         switch (key)
         {
@@ -594,6 +625,8 @@ internal sealed partial class BlockEditorController
                 SelectAllBlocks();
                 return true;
             case Key.Escape when plain:
+                // A card's board ends the typing. A page selects the block.
+                if (OnEscape?.Invoke() == true) return true;
                 SelectBlocks([id], extending: false);
                 return true;
             case Key.Space when control:
@@ -610,21 +643,43 @@ internal sealed partial class BlockEditorController
     {
         var id = box.BlockId;
         if ((up ? Document.StopBefore(id) : Document.StopAfter(id)) is not { } stop) return false;
+        MoveCaretTo(stop, CaretX(box), up, enteringTable: true);
+        return true;
+    }
+
+    /// <summary>
+    /// How far across the page the caret is, or was when it began to move
+    /// up or down through blocks.
+    /// </summary>
+    private double CaretX(BlockTextBox box) => goalX ?? box.TranslatePoint(new Point(box.CaretX, 0), Page).X;
+
+    /// <summary>
+    /// Put the caret in a stop above or below where it was, as near as may
+    /// be to <paramref name="x"/> across the page. A table is entered in
+    /// the column under the caret: in its first row from above, its last
+    /// from below.
+    /// </summary>
+    private void MoveCaretTo(Block stop, double x, bool up, bool enteringTable)
+    {
+        if (enteringTable && stop.Kind == BlockKind.TableCell && Page.TableHolding(stop.Id) is { } table
+            && Document.TableSize(table.Block.Id) is { } size)
+        {
+            var column = table.ColumnNearest(Page.TranslatePoint(new Point(x, 0), table).X);
+            stop = Document.Cell(table.Block.Id, up ? size.Rows - 1 : 0, column) ?? stop;
+        }
         // The block the caret is going to needs its text box before a
         // place in it can be found.
         if (!stop.HasText || Page.EnsureTextBox(stop.Id) is not { } target)
         {
             Select(EditorSelection.Blocks([stop.Id]));
-            return true;
+            return;
         }
-        var x = goalX ?? box.TranslatePoint(new Point(box.CaretX, 0), Page).X;
         Page.UpdateLayout();
         var offset = target.OffsetNearest(Page.TranslatePoint(new Point(x, 0), target).X, onFirstLine: !up);
         isMovingVertically = true;
         Select(EditorSelection.Caret(stop.Id, offset));
         isMovingVertically = false;
         goalX = x;
-        return true;
     }
 
     /// <summary>A new line in code starts as far in as the line above it.</summary>
@@ -669,6 +724,7 @@ internal sealed partial class BlockEditorController
                 }
                 break;
             case Key.Escape:
+                if (OnEscape?.Invoke() == true) break;
                 Select(EditorSelection.None);
                 break;
             case Key.Tab:
@@ -841,6 +897,9 @@ internal sealed partial class BlockEditorController
                 break;
             case EditorFormat.OfBlock(var target):
                 TurnCurrentBlock(target);
+                break;
+            case EditorFormat.OfTable(var command):
+                Perform(command);
                 break;
         }
     }
@@ -1096,6 +1155,8 @@ internal sealed partial class BlockEditorController
         switch (Selection)
         {
             case EditorSelection.InText(var id, var start, var end):
+                // A cell stays a cell.
+                if (Document.Block(id)?.Kind == BlockKind.TableCell) return;
                 Edit((document, ids) =>
                 {
                     var chosen = document.Turn(id, into, ids);
@@ -1157,6 +1218,8 @@ internal sealed partial class BlockEditorController
     {
         slash = null;
         Page.SlashMenu.Visibility = Visibility.Collapsed;
+        // Shown somewhere else, over a whiteboard: nothing of it is left there.
+        Page.TakeSlashMenuBack();
     }
 
     private bool HandleSlashKey(Key key, ModifierKeys modifiers)
@@ -1201,6 +1264,11 @@ internal sealed partial class BlockEditorController
         var command = Page.SlashMenu.Items[index];
         var caret = box.SelectedRange.Start;
         CloseSlashMenu();
+        if (command.Target == BlockTarget.Table)
+        {
+            MakeTable(open.Block, (open.Start, Math.Max(caret, open.Start)));
+            return;
+        }
         Edit((document, ids) =>
         {
             document.Update(open.Block, block => block.Text = block.Text.Replace(open.Start, Math.Max(caret, open.Start), new RichText()));

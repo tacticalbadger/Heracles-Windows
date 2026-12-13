@@ -46,6 +46,16 @@ internal static class EditorTheme
     /// </summary>
     public const double TextPadding = 5;
 
+    /// <summary>Room between a table cell's edges and its text: across, and up and down.</summary>
+    public const double CellPaddingX = 9;
+    public const double CellPaddingY = 6;
+
+    /// <summary>
+    /// Room kept under a table and at its right for the buttons that add a
+    /// row and a column.
+    /// </summary>
+    public const double TableControl = 18;
+
     // Fonts
 
     public static readonly FontFamily Prose = new("Segoe UI Variable Text, Segoe UI");
@@ -61,6 +71,7 @@ internal static class EditorTheme
             _ => new EditorFont(Prose, BodySize, FontWeights.SemiBold),
         },
         BlockKind.Code => new EditorFont(Mono, CodeSize, FontWeights.Normal),
+        BlockKind.TableCell when block.IsHeader => new EditorFont(Prose, BodySize, FontWeights.SemiBold),
         _ => new EditorFont(Prose, BodySize, FontWeights.Normal),
     };
 
@@ -91,6 +102,17 @@ internal static class EditorTheme
 
     /// <summary>A faint wash that reads on light and on dark: behind inline code, and the panel of a callout or a code block.</summary>
     public static Brush Panel { get; } = Frozen(new SolidColorBrush(Colors.Gray) { Opacity = 0.12 });
+
+    /// <summary>The tint behind a table's header cells.</summary>
+    public static Brush Header => Panel;
+
+    /// <summary>Where a block's text sits across its room: a table's cell says, and everything else is at the left.</summary>
+    public static TextAlignment Alignment(Block block) => block.Kind != BlockKind.TableCell ? TextAlignment.Left : block.Align switch
+    {
+        CellAlign.Center => TextAlignment.Center,
+        CellAlign.Right => TextAlignment.Right,
+        _ => TextAlignment.Left,
+    };
 
     /// <summary>The theme's brush of that name where an element can find it, or the fallback.</summary>
     public static Brush Themed(FrameworkElement element, string key, Brush fallback) =>
@@ -311,6 +333,7 @@ internal static class EditorTheme
         text.FontSize = font.Size;
         text.FontWeight = font.Weight;
         text.LineHeight = LineHeight(block);
+        text.TextAlignment = Alignment(block);
         text.Inlines.Clear();
         text.Inlines.AddRange(Inlines(block, emoji: true));
     }

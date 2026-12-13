@@ -27,6 +27,24 @@ internal interface IBlockEditorHost
 }
 
 /// <summary>
+/// Where an editor is put. A page's fills a pane, with room beside its text
+/// for the handle of a block and under it to click in. A card's, on a
+/// whiteboard, is as tall as its text and no taller, with narrow margins
+/// and no handle, and what floats over its text is shown by the board.
+/// </summary>
+internal enum EditorSetting
+{
+    Page,
+    Card,
+}
+
+/// <summary>
+/// Undo and Redo outside an editor, for when it has nothing of its own left
+/// to undo or redo: a card's editor hands on to its board.
+/// </summary>
+internal sealed record OuterUndo(Func<bool> CanUndo, Action Undo, Func<bool> CanRedo, Action Redo);
+
+/// <summary>
 /// The scroll view an editor's page is in. It tells the page how much of it
 /// can be seen, which a page being measured cannot otherwise know.
 /// </summary>
@@ -73,7 +91,30 @@ internal sealed partial class BlockEditorController
 
     public IBlockEditorHost? Host { get; set; }
 
-    /// <summary>The view to put in a window.</summary>
+    public EditorSetting Setting { get; }
+
+    // What a card needs of its editor. A page's editor has none of these.
+
+    /// <summary>
+    /// Asked at Escape, after the slash menu has had it and before the
+    /// editor does what it does in a page. True means it was taken.
+    /// </summary>
+    public Func<bool>? OnEscape { get; set; }
+
+    /// <summary>Where Undo and Redo go when the editor has none of its own left.</summary>
+    public OuterUndo? OuterUndo { get; set; }
+
+    /// <summary>
+    /// The panel the slash menu is put in, in place of the page. In a card
+    /// the page is no bigger than its text, and the menu would hang out of
+    /// it, be covered by what is in front, and change size with the zoom.
+    /// </summary>
+    public Func<Canvas?>? FloatingHost { get; set; }
+
+    /// <summary>
+    /// The view to put in a window, for a page. A card's editor does not
+    /// use it: its page goes straight into the card.
+    /// </summary>
     public ScrollViewer ScrollView => scrollView;
 
     public BlockEditorView Page { get; }
@@ -89,18 +130,23 @@ internal sealed partial class BlockEditorController
 
     internal double VisibleHeight => scrollView.VisibleHeight;
 
-    public BlockEditorController(BlockIds? ids = null)
+    public BlockEditorController(BlockIds? ids = null, EditorSetting setting = EditorSetting.Page)
     {
         Ids = ids ?? BlockIds.Random();
+        Setting = setting;
         Page = new BlockEditorView(this);
         scrollView = new EditorScrollViewer
         {
-            Content = Page,
+            // A view has one place: a card's page is the card's, not this scroll view's.
+            Content = setting == EditorSetting.Page ? Page : null,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Focusable = false,
             Background = Brushes.Transparent,
         };
+        // A table makes views only for the cells in sight: it is told when
+        // other cells have come into it.
+        scrollView.ScrollChanged += (_, _) => Page.ViewportMoved();
     }
 
     public bool IsEditable
@@ -219,7 +265,8 @@ internal sealed partial class BlockEditorController
         {
             case EditorSelection.OfBlocks(var selected):
             {
-                var present = selected.Where(Document.Contains).ToList();
+                // A table is selected whole: never a row or a cell of one.
+                var present = Document.Whole(selected).Where(Document.Contains).ToList();
                 if (present.Count == 0) return;
                 CloseSlashMenu();
                 GiveUpText();
@@ -265,11 +312,7 @@ internal sealed partial class BlockEditorController
     }
 
     /// <summary>The caret's stops inside some blocks, in order.</summary>
-    private List<string> StopsIn(IReadOnlyList<string> blocks)
-    {
-        var inside = EditorDocument.Within(blocks.Select(Document.Block).OfType<Block>()).Select(block => block.Id).ToHashSet();
-        return Document.Stops.Select(stop => stop.Id).Where(inside.Contains).ToList();
-    }
+    private List<string> StopsIn(IReadOnlyList<string> blocks) => Document.StopsInside(blocks);
 
     internal void TextViewDidFocus(BlockTextBox box)
     {
@@ -284,6 +327,7 @@ internal sealed partial class BlockEditorController
         Page.SelectedBlocks = [];
         var (start, end) = box.SelectedRange;
         Selection = EditorSelection.Text(box.BlockId, start, end);
+        Page.CaretMoved(Selection);
         Host?.EditorDidFocus(this);
     }
 

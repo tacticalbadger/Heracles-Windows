@@ -1932,6 +1932,13 @@ rules, the Mica backdrop problem, and everything about the RDP control.
     (`VisualTreeHelper.GetDrawing`, down the tree), not from the screen:
     so the zoom and the place do not matter, what is out of sight is in
     it, and the selection, which is another view's, is not.
+- **For a moment while a menu of the app's closes, automation does not
+  find things of the main window.** A check that chose a colour from
+  the whiteboard's menu of colours and at once pressed a button of the
+  bar stopped with "no element with id", on the x64 package only, where
+  everything runs under emulation and the moment is a third of a second.
+  Wait for something of the window to be found before going on
+  (`check-whiteboard.ps1` does, after the colours).
 - **The Mac's own test of kept files failed on Windows** as written
   (`core/tests/files.rs`): it joined the parts of a path with the
   system's separator and compared with a forward slash. See "For the Mac
@@ -2200,7 +2207,7 @@ From the Mac's 0.6.0 (built 2026-12-13, in 0.6.0):
       steps of undo; the bar and the Whiteboard menu; View's four zooms;
       export as a PDF, its text as text, and as a PNG; search by the
       words on one; a picture or text pasted, and a picture file dropped,
-      arriving in a card (the Mac's tests carried over, 194 of them,
+      arriving in a card (the Mac's tests carried over, 195 of them,
       with real views in no window; twelve of its rules broken on
       purpose, eleven caught and the twelfth a guard the framework makes
       for itself; `check-whiteboard.ps1` in the real window by
@@ -2981,7 +2988,13 @@ is on GitHub.
 
 **0.6.0 (2026-12-13): tables, PDFs kept whole, whiteboards, and Word,
 Excel and CSV files imported: the Mac's 0.6.0.** On the owner's word
-(quoted under Decisions). What changed, all of it in this one commit:
+(quoted under Decisions). **The latest release is 0.6.0**:
+https://github.com/tacticalbadger/Heracles-Windows/releases/tag/v0.6.0,
+the tag `v0.6.0` at commit `4cd6d9a`, build 61, with an installer, a disc
+image and an update archive for each processor, `update-feed.json` and
+`SHA256SUMS`. All of `main` is pushed, this commit included. How the
+release went is at the very end of these notes ("0.6.0"). What changed,
+all of it in that one commit:
 
 - **The core is the Mac's at `05fea4b`**, merged as the top of this file
   says: tables in HTML and Markdown, `core/src/formats` (Word, Excel,
@@ -3018,9 +3031,9 @@ Excel and CSV files imported: the Mac's 0.6.0.** On the owner's word
 
 How it was checked before this commit, all on the ARM64 dev PC:
 
-- 574 Rust tests and 1,449 app tests pass (2 more are skipped unless
-  asked for, as before), with no warnings. 454 of the app's are new:
-  tables 88, PDFs 60 or so, whiteboards 194, the rest the sidebar, the
+- 574 Rust tests and 1,450 app tests pass (2 more are skipped unless
+  asked for, as before), with no warnings. 455 of the app's are new:
+  tables 88, PDFs 60 or so, whiteboards 195, the rest the sidebar, the
   imports and the editor in a card. Twelve rules of the whiteboard were
   broken on purpose, one each, after its tests had passed at their
   first run: eleven were caught, and the twelfth is a guard the
@@ -3039,10 +3052,6 @@ How it was checked before this commit, all on the ARM64 dev PC:
 - Not done: see "Not verified" (nobody has used a whiteboard; no PDF or
   Word file from anywhere else; no other reader has opened a PDF this
   app wrote; the installers were not run).
-
-**The release of 0.6.0 is made from this commit**, once it is pushed:
-how it went is at the very end of these notes ("0.6.0"), written in the
-commit after.
 
 **0.5.4 (2026-12-11): every emoji, the Mac's 0.5.4, and from now on the
 Mac's version number.** On the owner's word (quoted under Decisions, with
@@ -4257,3 +4266,82 @@ built from, is under "Current state". This is how the release went.
     `check-installer.ps1`, which needs an installer twin or another
     account. Three releases have now gone out with their installers
     compiled and not run.
+
+### 0.6.0: tables, PDFs kept whole, and whiteboards (2026-12-13)
+
+What the release holds, and how it was checked before the commit it was
+built from, is under "Current state". This is how the release went.
+
+- **Fetched first, twice.** Here, nothing was waiting. In the Mac's
+  clone, at the start of the day, its 0.6.0 (`959de4a`); and again before
+  the commit, three commits more, in no release of the Mac's: a fix to
+  the database file, and two of words. The fix was taken (see "Parity"),
+  so the core is the Mac's at `05fea4b`.
+- **One commit**, `4cd6d9a`, the 61st. It was put right three times
+  before it was pushed (a bullet of the release notes that described
+  nothing a user could have met, a check's wait, one more test), each
+  time by amending it, which leaves the commit count, and so the build
+  number, as it was. Pushed once, to `main`, before anything was
+  published.
+- **Packaged from it**: `tools\build.ps1 core package -Arch x64`, `core
+  package`, `feed`. Both packages are build 61. The installers are 51
+  and 56 MB, the disc images 236 and 231, the update archives 65 and 70:
+  some 4 MB more than 0.5.4's, which is PDFium. Nothing in either names
+  this machine: the package step looked through `pdfium.dll` too.
+- **Checked on both packages, before anything was sent** (x64 under
+  emulation): `check-disc` 26 each, with a PDF and a whiteboard shown
+  from the disc; `check-shell -Exe` 35, `check-editor -Exe` 27,
+  `check-boards -Exe` 39, `check-transfer -Exe` 13, `check-pdf -Exe` 32
+  and `check-whiteboard -Exe` 41 each; `check-github` 17 each, so each
+  package asked the real GitHub for a sign-in code and was given one;
+  `check-update`, the whole rehearsal, 31 each; and **`check-input -Exe`
+  65 each, with the real mouse and keyboard**. One stop on the way: the
+  x64 whiteboard check, right after the menu of colours ("Found on
+  Windows": the check's own haste). Not run on the packages:
+  `check-installer` (it refuses on this PC, as before) and
+  `check-legacy` (run on the dev build of the same code, 20).
+- **Published** with `tools\publish.ps1` after a dry run that would
+  refuse nothing: a draft, eight files, published under `v0.6.0`, the
+  feed read back from `releases/latest/download/update-feed.json`. Nine
+  minutes. No upload broke off.
+- **Read back from GitHub with no credential**: `releases/latest` is
+  `v0.6.0`, "Heracles 0.6.0", not a draft, not a pre-release; the tag
+  is on `4cd6d9a`; the SHA-256 and the length GitHub gives for each of
+  the eight files are the local file's; the notes arrived as written.
+- **Then copies took the published update**
+  (`check-published-update.ps1`, 11 checks each time, on both
+  processors): `-From 0.5.4`, `-From 0.3.3` and `-From 0.3.0`. Each
+  released package, unchanged, on a test library, was offered 0.6.0,
+  fetched it from GitHub, installed it and came back as it, file for
+  file, `pdfium.dll` and `Licenses\PDFium.txt` among the files. The
+  library each had made was taken to the new form on the way, and
+  opened.
+- The packages on this machine are the released ones of 0.6.0 (build
+  61), 0.5.4, 0.3.3, 0.3.2, 0.3.1 and 0.3.0, under `build\release`.
+- **Left behind on this PC, outside git**: `build\spikes\pdfium` and
+  `build\spikes\glyphs` (the programs that tried PDFium, and a PDF's
+  text written with a font of its own). They go with the next clean
+  build.
+- **For the owner, from this release**:
+  - **The copy installed on this PC will be offered 0.6.0** by its
+    daily look, or from Help ▸ Check for Updates. **Its library changes
+    form when 0.6.0 first opens it**, and 0.5.4 will not open it again.
+  - **PDFium is a thing you did not choose** (Decisions): a library of
+    Chromium's beside the program, some 7 MB, built with no JavaScript
+    in it. If you would sooner not carry it, PDFs and a whiteboard's
+    PDF are what go with it; say so.
+  - **Use a whiteboard once by hand**: File ▸ New Whiteboard, press C
+    and click, type, Esc; press R and drag; press A and drag from the
+    one to the other; then move one of them. A script's mouse has done
+    most of that; a hand has done none. And **open a PDF of your own**,
+    and a Word file: every one read so far was made for the purpose.
+  - **Open a PDF that a whiteboard was exported as in another program**
+    (Edge will do): only the library that wrote it has read one.
+  - The Mac has a fix this version carries and no release of the Mac's
+    does yet. When the Mac's next version is out, read what it gained
+    from `05fea4b` on, not from `959de4a`.
+  - Still open from before: connecting the GitHub board by hand; the
+    update key's one copy; Inno Setup's licence question; the clock on
+    this PC, which stepped again that day; and `check-installer.ps1`,
+    which needs an installer twin or another account. Four releases
+    have now gone out with their installers compiled and not run.

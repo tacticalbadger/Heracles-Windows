@@ -1,6 +1,7 @@
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Heracles.Model;
 
 namespace Heracles.Boards;
 
@@ -95,33 +96,77 @@ internal sealed class EntryBox : HintedBox
 /// <summary>
 /// A box that holds something stored (a title, a place, a column's name).
 /// What is typed is kept on Enter and when the keyboard leaves the box.
+///
+/// It writes only what was typed in it (<see cref="FieldText"/>): the box
+/// remembers what it showed when the keyboard came, hands over its text
+/// only when that differs, and follows what is stored while it is
+/// untouched. Before, a box left with the keyboard resting in it handed
+/// its old text back over a change made in another window, or on another
+/// PC.
 /// </summary>
 internal sealed class StoredBox : HintedBox
 {
     private readonly Action<string> commit;
+    private FieldText field = new("");
 
     public StoredBox(string hintText, string id, Action<string> commit, bool quiet = false) : base(hintText, id, quiet)
     {
         this.commit = commit;
+        Box.GotKeyboardFocus += (_, _) => field.Focus();
         Box.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter) return;
-            commit(Box.Text);
+            HandOver(field.Write());
             e.Handled = true;
         };
-        Box.LostKeyboardFocus += (_, _) => commit(Box.Text);
+        Box.LostKeyboardFocus += (_, _) => HandOver(field.Blur());
         Box.TextChanged += (_, _) =>
         {
-            if (!Updating && !Box.IsKeyboardFocused) commit(Box.Text);
+            if (Updating) return;
+            field.Type(Box.Text);
+            // Text put in a box that does not have the keyboard is taken at
+            // once: nothing else would ever hand it over.
+            if (!Box.IsKeyboardFocused) HandOver(field.Blur());
         };
     }
 
-    /// <summary>Show what is stored. What is being typed is not replaced by it.</summary>
-    public void ShowStored(string text)
+    /// <summary>
+    /// Hand over what was typed, if anything was. Either way the box then
+    /// shows what the field holds: with nothing typed, what is stored.
+    /// </summary>
+    private void HandOver(string? typed)
     {
-        if (!Box.IsKeyboardFocused) Show(text);
+        if (typed is not null) commit(typed);
+        Show(field.Shown);
     }
 
-    /// <summary>Keep what the box holds now: the view is going.</summary>
-    public void Commit() => commit(Box.Text);
+    /// <summary>
+    /// Show something else's text (another task's title): the box begins
+    /// again, with nothing of the last one's typing in it.
+    /// </summary>
+    public void Begin(string text)
+    {
+        field = new FieldText(text);
+        if (Box.IsKeyboardFocused) field.Focus();
+        Show(text);
+    }
+
+    /// <summary>
+    /// Show what is stored. An untouched box follows it, even with the
+    /// keyboard in it. What is being typed is not replaced by it.
+    /// </summary>
+    public void ShowStored(string text)
+    {
+        field.Stored(text);
+        Show(field.Shown);
+    }
+
+    /// <summary>Keep what was typed in the box, if anything was: the view is going.</summary>
+    public void Commit()
+    {
+        var typed = field.Blur();
+        // The keyboard may still be in the box: what is typed next begins from here.
+        if (Box.IsKeyboardFocused) field.Focus();
+        HandOver(typed);
+    }
 }

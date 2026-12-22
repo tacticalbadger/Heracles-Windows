@@ -1,5 +1,5 @@
-//! Reading files that other programs write: CSV, Excel workbooks and Word
-//! documents. A PDF is not read here: `pdf` takes the text the app read.
+//! Reading files that other programs write: CSV, Excel workbooks, Word
+//! documents, and the mind maps of OPML, FreeMind and XMind. A PDF is not read here: `pdf` takes the text the app read.
 //!
 //! Each reader is given the bytes of a file and gives back a document. None
 //! opens anything outside those bytes and none reaches a network. What a
@@ -8,13 +8,17 @@
 
 pub mod csv;
 pub mod docx;
+pub mod freemind;
 pub mod numfmt;
+pub mod opml;
 pub mod pdf;
 pub mod xlsx;
+pub mod xmind;
 mod xml;
 pub mod zip;
 
-use crate::doc::Document;
+use crate::doc::html::url_scheme;
+use crate::doc::{Document, Node};
 use crate::error::CoreError;
 
 /// The largest file a reader is given.
@@ -60,4 +64,27 @@ pub struct Pages {
     pub document: Document,
     /// Each with its title.
     pub children: Vec<(String, Document)>,
+}
+
+/// A link, when it leads to the web or to mail. A mind map's reader keeps
+/// no other kind: one would open a file or run something.
+pub(crate) fn web_link(href: &str) -> Option<String> {
+    let href = href.trim();
+    matches!(url_scheme(href).as_deref(), Some("http" | "https" | "mailto")).then(|| href.to_string())
+}
+
+/// A paragraph for each line of `text`, the blank lines at either end
+/// left out, as a mind map's reader makes a note of plain text.
+pub(crate) fn paragraphs(text: &str) -> Vec<Node> {
+    let lines: Vec<&str> = text.lines().collect();
+    let first = lines.iter().position(|line| !line.trim().is_empty());
+    let last = lines.iter().rposition(|line| !line.trim().is_empty());
+    let (Some(first), Some(last)) = (first, last) else { return Vec::new() };
+    lines[first..=last]
+        .iter()
+        .map(|line| {
+            let paragraph = Node::new("paragraph");
+            if line.is_empty() { paragraph } else { paragraph.with_content(vec![Node::text(*line, Vec::new())]) }
+        })
+        .collect()
 }

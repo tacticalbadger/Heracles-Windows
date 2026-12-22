@@ -94,6 +94,9 @@ internal static class E2eSeed
         store.CreateNote(new NewNote(ParentId: plans.Id, Title: "Every kind of block", Icon: "🧪", Content: EveryKind.Replace("PICTURE", store.StoreImage(Picture(), "image/png").Url)));
         Pdf(store, plans.Id);
         store.CreateNote(new NewNote(Kind: NoteKind.Whiteboard, ParentId: plans.Id, Title: "Harbour board", Content: Whiteboard(trip.Id)));
+        store.CreateNote(new NewNote(
+            Kind: NoteKind.MindMap, ParentId: plans.Id, Title: "Harbour map",
+            Content: MindMap(trip.Id, store.StoreImage(Picture(), "image/png").Url)));
         // Titles a view must cope with: none at all, and far too long.
         var unnamed = store.CreateNote(new NewNote(ParentId: notebook.Id));
         store.RenameNote(unnamed.Id, "");
@@ -128,6 +131,44 @@ internal static class E2eSeed
               {"type":"boardInk","attrs":{"id":"seed-ink","points":[WAVE],"width":3,"color":"red"}}
             ]}
             """.Replace("NOTE", linkedNoteId).Replace("WAVE", wave);
+    }
+
+    /// <summary>
+    /// A mind map with one of everything a map holds: topics on both sides
+    /// of the centre, a checkbox to do and one done, a marker, a label, a
+    /// colour, a note, a topic that stands for a note, a picture, a summary,
+    /// a boundary with a title, a relationship with words, and a topic
+    /// floating by itself. The checks find each by its id.
+    /// </summary>
+    private static string MindMap(string linkedNoteId, string picture)
+    {
+        static string Title(string text) =>
+            "{\"type\":\"mindTitle\",\"content\":[{\"type\":\"text\",\"text\":\"" + text + "\"}]}";
+        return """
+            {"type":"doc","content":[
+              {"type":"mindMap","attrs":{"theme":"classic"}},
+              {"type":"mindTopic","attrs":{"id":"seed-centre","structure":"map"},"content":[T(Harbour trip)]},
+              {"type":"mindTopic","attrs":{"id":"seed-there","parent":"seed-centre","side":"right"},"content":[T(Getting there)]},
+              {"type":"mindTopic","attrs":{"id":"seed-ferry","parent":"seed-there","check":"todo"},"content":[T(Ferry at nine)]},
+              {"type":"mindTopic","attrs":{"id":"seed-car","parent":"seed-there","check":"done","markers":["\u2B50"]},"content":[T(Car hire),
+                {"type":"mindLabel","content":[{"type":"text","text":"booked"}]}]},
+              {"type":"mindTopic","attrs":{"id":"seed-sum","parent":"seed-there","summary":["seed-ferry","seed-car"]},"content":[T(Booked by May)]},
+              {"type":"mindTopic","attrs":{"id":"seed-stay","parent":"seed-centre","side":"left","color":"blue"},"content":[T(Staying)]},
+              {"type":"mindTopic","attrs":{"id":"seed-hotel","parent":"seed-stay"},"content":[T(Harbour hotel),
+                {"type":"mindNote","content":[{"type":"paragraph","content":[{"type":"text","text":"Ask for a room on the quay side."}]}]}]},
+              {"type":"mindTopic","attrs":{"id":"seed-walk","parent":"seed-stay","href":"heracles://note/NOTE"}},
+              {"type":"mindTopic","attrs":{"id":"seed-picture","parent":"seed-stay"},"content":[T(The quay),
+                {"type":"image","attrs":{"src":"PICTURE","alt":null,"title":null}}]},
+              {"type":"mindTopic","attrs":{"id":"seed-ideas","x":300,"y":190},"content":[T(Ideas)]},
+              {"type":"mindBoundary","attrs":{"id":"seed-frame","topics":["seed-hotel","seed-walk"]},"content":[T(On foot)]},
+              {"type":"mindRelation","attrs":{"id":"seed-line","from":"seed-hotel","to":"seed-ferry"},"content":[T(after)]}
+            ]}
+            """.Replace("NOTE", linkedNoteId).Replace("PICTURE", picture)
+            .Replace("T(Harbour trip)", Title("Harbour trip")).Replace("T(Getting there)", Title("Getting there"))
+            .Replace("T(Ferry at nine)", Title("Ferry at nine")).Replace("T(Car hire)", Title("Car hire"))
+            .Replace("T(Booked by May)", Title("Booked by May")).Replace("T(Staying)", Title("Staying"))
+            .Replace("T(Harbour hotel)", Title("Harbour hotel")).Replace("T(The quay)", Title("The quay"))
+            .Replace("T(Ideas)", Title("Ideas")).Replace("T(On foot)", Title("On foot")).Replace("T(after)", Title("after"));
     }
 
     /// <summary>What the seeded PDF says: three pages, a line to a line.</summary>

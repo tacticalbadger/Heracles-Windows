@@ -284,10 +284,12 @@ internal sealed class BoardColumnView : Border
         // A column is never left with no name: the one it had comes back.
         if (typed.Trim().Length == 0)
         {
-            name.Show(storedName);
+            name.ShowStored(storedName);
             return;
         }
         if (typed.Trim() != storedName) board.RenameColumn(columnId, typed);
+        // As it was but for the spaces round it: the stored name shows.
+        else name.ShowStored(storedName);
     }
 
     /// <summary>The column's menu: under its button, or where the mouse is when it was asked for there.</summary>

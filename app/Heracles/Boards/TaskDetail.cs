@@ -22,8 +22,12 @@ internal sealed class TaskDetail
 
     private IReadOnlyList<TodoTask> tasks = [];
 
-    /// <summary>Notes typed and not yet saved, and the task they were typed for.</summary>
-    private (string TaskId, string Text)? typedNotes;
+    /// <summary>
+    /// The notes of the task being shown, once they were typed in: what
+    /// they show, and what they showed when the typing began. Only what
+    /// was typed is written (<see cref="FieldText"/>).
+    /// </summary>
+    private (string TaskId, FieldText Field)? typedNotes;
 
     /// <summary>Goes up with every key, so that only the last save put off is the one that runs.</summary>
     private int notesNumber;
@@ -86,7 +90,7 @@ internal sealed class TaskDetail
     }
 
     /// <summary>The notes to show: what is being typed, or else what is stored.</summary>
-    public string Notes => typedNotes is { } typed && typed.TaskId == TaskId ? typed.Text : Task?.Description ?? "";
+    public string Notes => typedNotes is { } typed && typed.TaskId == TaskId ? typed.Field.Shown : Task?.Description ?? "";
 
     /// <summary>
     /// Read everything again. Called when another task is shown and whenever
@@ -129,6 +133,9 @@ internal sealed class TaskDetail
         }
 
         Task = byId[TaskId];
+        // Notes changed elsewhere: untouched since they were last written,
+        // they follow. What is being typed is kept.
+        if (typedNotes is { } typed && typed.TaskId == TaskId) typed.Field.Stored(Task.Description);
         Subtasks = tasks.Where(task => task.ParentTaskId == TaskId).ToList();
         Comments = model.Comments(TaskId);
         return true;
@@ -165,7 +172,11 @@ internal sealed class TaskDetail
         if (Task is null) return true;
         if (!CanChange()) return false;
         // Nothing is saved to a task that is going.
-        if (typedNotes?.TaskId == TaskId) typedNotes = null;
+        if (typedNotes?.TaskId == TaskId)
+        {
+            typedNotes = null;
+            notesNumber++;
+        }
         model.DeleteTask(TaskId);
         if (path.Count == 0) return true;
         path.RemoveAt(path.Count - 1);
@@ -282,31 +293,46 @@ internal sealed class TaskDetail
     public void TypeNotes(string text)
     {
         if (Task is null) return;
-        typedNotes = (TaskId, text);
+        if (typedNotes is not { } typed || typed.TaskId != TaskId)
+        {
+            typed = (TaskId, new FieldText(Task.Description));
+            typedNotes = typed;
+        }
+        typed.Field.Type(text);
         var number = ++notesNumber;
+        var taskId = typed.TaskId;
+        var field = typed.Field;
         later(
             () =>
             {
-                if (number == notesNumber) SaveNotes();
+                // A pause in the typing: written, with the caret still there.
+                if (number == notesNumber) WriteNotes(taskId, field.Write());
             },
             NotesDelay);
     }
 
-    /// <summary>Save now the notes that were typed, if any were.</summary>
+    /// <summary>Save now the notes that were typed, if any were: the window is moving on, or closing.</summary>
     public void SaveNotes()
     {
         notesNumber++;
         if (typedNotes is not { } typed) return;
         typedNotes = null;
+        WriteNotes(typed.TaskId, typed.Field.Blur());
+    }
+
+    /// <summary>Write a task's notes, when the person changed them.</summary>
+    private void WriteNotes(string taskId, string? text)
+    {
+        if (text is null) return;
         // The task may have gone while the notes waited. Then there is
         // nothing to save them to, and nothing to tell the user about.
         // Nor are they saved to a list that has gone to the trash meanwhile.
         if (model.Library.Note(TodoListId) is not { Trashed: false }) return;
         TodoTask? stored;
-        try { stored = model.Store.GetTask(typed.TaskId); }
+        try { stored = model.Store.GetTask(taskId); }
         catch (UniffiException) { return; }
-        if (stored is null || stored.Description == typed.Text) return;
-        model.UpdateTask(typed.TaskId, new TaskPatch(Description: typed.Text));
+        if (stored is null || stored.Description == text) return;
+        model.UpdateTask(taskId, new TaskPatch(Description: text));
         Reload();
     }
 

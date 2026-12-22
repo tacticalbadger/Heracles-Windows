@@ -214,8 +214,12 @@ internal sealed partial class AppModel : IDisposable
 
     public bool Attempt(Action work) => Attempt(() => { work(); return ""; }) is not null;
 
-    public Note? CreateNote(NoteKind kind, string? parentId, string? title = null) =>
-        Attempt(() => Store.CreateNote(new NewNote(Kind: kind, ParentId: parentId, Title: title)));
+    public Note? CreateNote(NoteKind kind, string? parentId, string? title = null)
+    {
+        var note = Attempt(() => Store.CreateNote(new NewNote(Kind: kind, ParentId: parentId, Title: title)));
+        if (note is not null && kind == NoteKind.MindMap) FreshMindMap = note.Id;
+        return note;
+    }
 
     public void Rename(string id, string title) => Attempt(() => Store.RenameNote(id, title));
 
@@ -252,6 +256,56 @@ internal sealed partial class AppModel : IDisposable
     /// <summary>Save a note's content. False when it could not be saved; <see cref="LastError"/> says why.</summary>
     public bool SaveDocument(string noteId, string content, string? origin) =>
         Attempt(() => Store.SaveDocument(noteId, content, origin)) is not null;
+
+    /// <summary>
+    /// Save a note's content from an editor, naming the revision the
+    /// editor's content was made from: the one it last loaded, or the one
+    /// its own last save became. If a version from the library folder was
+    /// stored since, the core keeps that version as a copy beside the note
+    /// before this save writes over it. Otherwise, and always with no
+    /// folder, this is <see cref="SaveDocument(string, string, string?)"/>.
+    /// Returns what was stored, or null when the save failed.
+    /// </summary>
+    public StoredDocument? SaveDocument(string noteId, string content, string? origin, long basedOn) =>
+        Attempt(() => Store.SaveDocumentFrom(noteId, content, origin, basedOn));
+
+    // The library folder
+
+    /// <summary>The library kept in a folder. The app makes it at start; a model made in a test has none unless it is given one.</summary>
+    public Heracles.LibraryFolder.LibraryFolderSync? LibraryFolder { get; set; }
+
+    private readonly List<Action> awaitingFiles = [];
+
+    /// <summary>
+    /// Call <paramref name="heard"/> after each round of the library folder
+    /// that brings pictures or PDFs here: what shows a picture or a PDF
+    /// that had not arrived asks for it again. Dispose what this returns to
+    /// stop being called. With no library folder in use, never.
+    /// </summary>
+    public IDisposable WhenFilesArrive(Action heard)
+    {
+        awaitingFiles.Add(heard);
+        return new Registration(() => awaitingFiles.Remove(heard));
+    }
+
+    /// <summary>A round brought pictures or PDFs here.</summary>
+    internal void FilesArrived()
+    {
+        foreach (var heard in awaitingFiles.ToList()) heard();
+    }
+
+    /// <summary>
+    /// The private folder in the data directory where library files are
+    /// copied to and from the library folder, or null if it cannot be made.
+    /// </summary>
+    public string? PrivateFolder
+    {
+        get
+        {
+            try { return Store.FolderPrivateDir(); }
+            catch (UniffiException) { return null; }
+        }
+    }
 
     // Imports in flight
 
@@ -348,6 +402,15 @@ internal sealed partial class AppModel : IDisposable
     /// hold before it is worked in.
     /// </summary>
     internal List<Heracles.Whiteboard.WhiteboardCoordinator> Whiteboards { get; } = [];
+
+    /// <summary>The mind maps that are open, in any pane of any window, for the same hand-over.</summary>
+    internal List<Heracles.MindMap.MindMapCoordinator> MindMaps { get; } = [];
+
+    /// <summary>
+    /// The mind map just made, which the first pane to show it opens with
+    /// the caret in its centre, and then forgets.
+    /// </summary>
+    internal string? FreshMindMap { get; set; }
 
     public IReadOnlyList<SearchHit> Search(string query)
     {

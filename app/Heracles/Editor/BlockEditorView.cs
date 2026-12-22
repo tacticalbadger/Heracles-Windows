@@ -173,6 +173,12 @@ internal sealed partial class BlockEditorView : HandLaidView
     /// <summary>The view of a block. For a cell of a table, its own view while it is in sight.</summary>
     public BlockView? BlockViewFor(string id) => views.GetValueOrDefault(id) ?? cellOwners.GetValueOrDefault(id)?.CellView(id);
 
+    /// <summary>Ask again for each picture shown as missing.</summary>
+    public void LookAgainForMissingPictures()
+    {
+        foreach (var view in views.Values.OfType<ImageBlockView>().ToList()) view.LookAgainIfMissing();
+    }
+
     /// <summary>The text box of a block, if it is the one that has it.</summary>
     public BlockTextBox? TextBoxFor(string id) => BlockViewFor(id)?.TextBox;
 
@@ -579,6 +585,9 @@ internal sealed class SlashMenuView : FrameworkElement
     /// <summary>Called with the index of a command that was clicked.</summary>
     public Action<int> Choose { get; set; } = _ => { };
 
+    /// <summary>What the menu says when nothing matches what was typed.</summary>
+    public string EmptyText { get; set; } = "No such block";
+
     public IReadOnlyList<SlashCommand> Items
     {
         get => items;
@@ -646,7 +655,7 @@ internal sealed class SlashMenuView : FrameworkElement
         drawing.DrawRoundedRectangle(surface, new Pen(Ui.Hairline, 1), frame, 8, 8);
         if (items.Count == 0)
         {
-            drawing.DrawText(Words("No such block", 11, quiet), new Point(12, 12));
+            drawing.DrawText(Words(EmptyText, 11, quiet), new Point(12, 12));
             return;
         }
         var first = top;

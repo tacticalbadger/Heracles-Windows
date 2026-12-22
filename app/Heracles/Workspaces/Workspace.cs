@@ -91,6 +91,7 @@ internal sealed partial class Workspace
         if (gone.Count > 0) Tree = Tree.Remove(gone);
         foreach (var noteId in reveals.Keys.Where(id => Model.Library.Note(id) is null).ToList()) reveals.Remove(noteId);
         foreach (var noteId in PdfPlaces.Keys.Where(id => Model.Library.Note(id) is null).ToList()) PdfPlaces.Remove(noteId);
+        ForgetMapsThatAreGone();
     }
 
     public void Follow(AppLink link)
@@ -254,8 +255,14 @@ internal sealed partial class Workspace
         return imported;
     }
 
-    public bool ExportActiveNote(string destination) =>
-        ActiveNote is { } note && Model.Attempt(() => Model.Store.ExportMarkdown(note.Id, destination));
+    public bool ExportActiveNote(string destination)
+    {
+        if (ActiveNote is not { } note) return false;
+        // A map is written as the page it would make, from the library:
+        // what is being typed on it is saved first.
+        if (note.Kind == NoteKind.MindMap) SettleMapViews(note.Id);
+        return Model.Attempt(() => Model.Store.ExportMarkdown(note.Id, destination));
+    }
 
     // The quick switcher
 
@@ -285,7 +292,12 @@ internal sealed partial class Workspace
 
     public void DuplicateActive()
     {
-        if (ActiveNote is { } note && Model.Duplicate(note.Id) is { } copy) Tree = Tree.Open(copy.Id);
+        if (ActiveNote is not { } note) return;
+        // A map is copied as the library has it: every view of it hands
+        // over what it holds first, as for an export, so that a title
+        // being typed is in the copy.
+        if (note.Kind == NoteKind.MindMap) SettleMapViews(note.Id);
+        if (Model.Duplicate(note.Id) is { } copy) Tree = Tree.Open(copy.Id);
     }
 
     public void ToggleFavoriteActive()

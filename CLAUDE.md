@@ -17,18 +17,19 @@ It began as an Electron app. The Mac side was rebuilt as a native app
 version 0.4.0). On 2026-11-22 the owner decided the Windows side does the
 same: no Electron, the same core, feature parity with the Mac app.
 
-**The Mac app is the behavioural reference, at its commit `05fea4b`**
-(2026-12-13: its 0.6.0, `959de4a`, and the three commits after it, which
-are in no release of the Mac's yet: see "0.6.0"). The app was first
+**The Mac app is the behavioural reference, at its commit `aa2a401`**
+(2026-12-21: its 0.8.0). The app was first
 built against `5dd0252`; on
 2026-11-25 the sixteen commits to `91076bf` (its 0.4.0) were read and
 brought across, on 2026-12-02 the thirty-two after that, to `9551e24`
 (its 0.5.0 and 0.5.2: see "0.3.2" at the end of these notes), later
 the same day the eleven after those, to `7ed9742` (its 0.5.3, panes
 arranged by dragging: see "0.3.3"), on 2026-12-11 the eight after
-those (its 0.5.4, every emoji: see "0.5.4"), and on 2026-12-13 the
-fifty-eight after those (its 0.6.0, tables, PDFs and whiteboards: see
-"0.6.0"). **From 0.5.4 on a Windows
+those (its 0.5.4, every emoji: see "0.5.4"), on 2026-12-13 the
+fifty-eight after those (its 0.6.0, tables, PDFs and whiteboards, and
+three commits more: see "0.6.0"), and on 2026-12-22 the 184 after those
+(its 0.7.0, mind maps, and its 0.8.0, a library folder: see "0.8.0").
+**From 0.5.4 on a Windows
 version carries the Mac's number** (see Decisions). When the design is
 silent, do what the Mac app does. Two places to read it:
 
@@ -36,20 +37,28 @@ silent, do what the Mac app does. Two places to read it:
   it; never add it as a remote here and never push to it. **Its working
   tree may be behind**: `git fetch origin` there, then read from
   `origin/main` (`git show origin/main:macos/Sources/HeraclesApp/Updates.swift`,
-  `git log --oneline 05fea4b..origin/main` for what is new since). Fetching
+  `git log --oneline aa2a401..origin/main` for what is new since). Fetching
   changes nothing of the owner's; do not pull or check out in his clone.
   Its `CHANGELOG.md` says what each of its versions gained, its
   `docs/status.md` what is built and what was never tried, and
   `docs/superpowers/specs/` has the design of each larger thing (the
   GitHub board's is the one to read before touching `app\Heracles\GitHub`,
   the table's before `Editor\*Table*`, the PDF's before `app\Heracles\Pdf`,
-  and the whiteboard's before `app\Heracles\Whiteboard`).
+  the whiteboard's before `app\Heracles\Whiteboard`, the mind map's
+  before `app\Heracles\MindMap`, and the library folder's before
+  `app\Heracles\LibraryFolder` or `core\src\store\folder`).
   **To take its core**: `git -c core.autocrlf=false archive <commit> core |
   tar -x -C <scratch>` for the old and the new commit (without that
   setting the files come out with Windows line endings and every one of
-  them "differs"), then `git merge-file` for the three files this
-  repository changed (`ffi.rs`, `model.rs`, `store/tasks.rs`), and a plain
-  copy for the rest.
+  them "differs"), then `git merge-file` for the files this
+  repository changed, and a plain copy for the rest. Those files, as of
+  0.8.0: `src/ffi.rs`, `src/model.rs`, `src/store/tasks.rs`,
+  `tests/files.rs`, and of the library folder `src/store/folder/file.rs`,
+  `identity.rs`, `mod.rs` and `place.rs`, with `tests/folder_identity.rs`,
+  `folder_library.rs` and `folder_place.rs`; `src/store/folder/number.rs`
+  and `uniffi.toml` are only here. `diff -rq` of the two trees says so
+  for certain. Every one of the folder's is under "For the Mac
+  repository", and gone from this list once the Mac has taken it.
 - The first commit of this repository is the Mac's tree at `5dd0252`,
   unchanged, for what the app was first built from:
   `git show <first commit>:macos/Sources/HeraclesApp/PaneTree.swift`. Find
@@ -384,6 +393,84 @@ above this one carries the same number.
     touch, a pen that is a pen, and pinching, none of which the Mac has
     a word about and none of which was tried.
 
+Owner, 2026-12-22 (in a session of Utopia for Windows, of both apps):
+"utopia-windows and heracles windows have both received some updates.
+get the apps to parity and publish new builds". The Mac's releases since
+0.6.0 are 0.7.0 (mind maps) and 0.8.0 (a library folder), 184 commits,
+and by the rule above this one carries the later number: **there is no
+0.7.0 for Windows**, and 0.8.0 holds both. The work was done by two
+agents at once, each on a branch and a working copy of its own, and
+joined (see "0.8.0" at the end of these notes).
+
+Claude's calls about mind maps (the Mac's 0.7.0, ported 2026-12-22), each
+open to change. The design is the Mac's
+(`docs/superpowers/specs/2026-12-18-mind-maps-design.md` in its
+repository); these are the places where Windows had to choose:
+
+- **The map is drawn once and kept.** The Mac's canvas is the document of
+  a scroll view that magnifies, and draws the part of itself that is
+  dirty. Here `MapSurface` holds two pictures WPF keeps, the map and the
+  marks of the selection and the pointer over it, under one transform:
+  the map's is made again only when the map changes, and moving and
+  zooming draw nothing. There is no scroll view, as for a whiteboard;
+  the two share `Support\CanvasViewport.cs`, and the outline is the same
+  viewport held to a list (`ListInset`).
+- **A title is drawn with `FormattedText` and typed in a `BlockTextBox`
+  moved over it** (`TopicTitle`, `MindMapController.Typing.cs`). The
+  map's title is the truth: what the box holds is compared with it at
+  every change (`BlockEditorController.Diff`), so the box never owns the
+  text, and a title's own steps of undo are the controller's. Emoji are
+  pictures over glyphs that are not drawn, as everywhere here.
+- **`MindMapDocument` is a class that is copied**, where the Mac's is a
+  value. `Change` works on a copy and then shows it; whoever keeps a map
+  and means to change it copies first (`Copy`, `With`). A topic, a
+  boundary and a relationship are records that never change.
+- **Keys.** WPF tells of a key and of what it typed apart, so `KeyDown`
+  has the commands and `TextTyped` the letters. The canvas answers its
+  own keys before the window is asked, as a whiteboard does. Ctrl is the
+  Mac's Command and Alt its Option: Ctrl+Enter edits a title (and F2, as
+  Windows renames), Ctrl+/ folds, Ctrl+L draws a relationship, Ctrl+D
+  duplicates, Alt+Up and Alt+Down move a topic, Ctrl+Shift+O is the
+  outline, and Ctrl+F is Find in Mind Map while a map has the keyboard.
+  None was taken from anything: Ctrl+L, Ctrl+/ and Ctrl+Shift+O were
+  free, and the window's Ctrl+F and Ctrl+D ask what the pane with the
+  keyboard shows. Ctrl+L, Ctrl+/ and Ctrl+Shift+O are bound to the
+  window too, for the title being typed, a note and the bar, and do
+  nothing with no map in that pane.
+- **The mouse.** The menu opens on a right-click and on the menu key;
+  Alt with a drag copies; Ctrl with a click on a link's sign opens it
+  beside; the middle button moves the map, as Space and a drag do; the
+  wheel moves it and with Ctrl zooms.
+- **The bar's Map and Outline are two buttons with words**, and its
+  pictures of what the icon font has no symbol of (a child, a sibling, a
+  relationship, a boundary, a summary, the shape) are drawn in
+  `MindMapBar.Drawn`.
+- **Each topic is there for UI Automation though it is only drawn**
+  (`MapTopicPeer`): found as `MapTopic:<id>`, named by its title, saying
+  what it carries, to be selected as a click would, and with a value
+  that sets its title. The first 400 in layout order are told of. The
+  Mac's canvas says nothing of its topics.
+- **A map's PDF has its titles as outlines over text that is not
+  drawn** (`PdfDrawing.RunsStayWhole`, `PdfBuilder.HiddenText`). A
+  whiteboard's PDF writes each glyph as a piece of text of its own. On a
+  page of short titles far apart, PDFium (which is Edge's and Chrome's
+  reader too) takes such pieces to run downwards and reads a title a
+  letter to a line, and Find finds no word. The outlines are also the
+  right weight, which the PDF's own copy of a variable font is not. It
+  is drawn in the light's colours with no paper; the picture is on the
+  canvas's paper in the window's colours, two pixels to a unit and at
+  most 8000 on a side.
+- **Note > Duplicate copies the note whatever has the keyboard**, and
+  Ctrl+D is the map's or the board's while one has it. Before, the menu
+  item ran the same code as the key, and with a whiteboard in the pane
+  it duplicated the selection, against the comment beside it and the Mac.
+- **Imports needed nothing here**: the core's own list of extensions
+  already feeds the dialog's filter and what the sidebar takes.
+- **Not taken on**: the Mac's `--snapshot` pictures and self-test of a
+  map (`look-mindmap.ps1` and `check-mindmap.ps1` here), and its
+  `MindMapState`, which tells the menu bar what can be chosen (the menus
+  here ask as they open).
+
 Claude's calls about updates, open to change, **each easy to change before
 a version is out and hard after**, since every copy that is out goes on
 doing what it was built to do:
@@ -542,6 +629,84 @@ updates and beta channels (the Mac rules those two out too). An installer
 was on this list until the owner asked for one (2026-11-25, above), and
 dragging notes in the sidebar until the Mac built it (0.3.2).
 
+Claude's calls about the library folder (the Mac's 0.8.0, brought over
+2026-12-22), each open to change:
+
+- **The choice of a folder is a path, in a small file beside the log**
+  (`%LOCALAPPDATA%\Heracles\library-folder.json`, `LibraryFolderSetting`),
+  as what the app remembers about updates and about emoji is. It is this
+  PC's, not the library's. The Mac keeps a bookmark as well, which
+  follows a folder that is renamed or moved; Windows has nothing of the
+  kind that needs no window on the screen, so here a folder that was
+  moved is one that cannot be reached, and is chosen again where it now
+  is (which asks nothing: it holds this same library). A run on a test
+  library reads no such file.
+- **Who this PC is** (`ThisPC`): for the hardware, the id Windows made
+  for this installation (`MachineGuid`, which every program may read);
+  for the name, the PC's name as Settings shows it under "Device name".
+  Both are handed to the core and written nowhere else. The id is the
+  installation's and not the hardware's, as the Mac's is: a library that
+  outlives a new installation of Windows finds another, and its working
+  copy takes a fresh id, which loses nothing. A copy kept of a version
+  that lost is titled with the second: "Garden plan (from STUDY-PC)".
+- **Library Location is a window of its own, and not modal**
+  (`LibraryLocationWindow`), where the Mac has a sheet on the window it
+  was asked for in. There is one for the app, brought forward if it is
+  asked for again, and the app can be used behind it. Its buttons are
+  the Mac's, with "Show in File Explorer" for "Show in Finder" and "PC"
+  for "Mac" in every sentence.
+- **A file's number is its index.** The Mac's core told one file from
+  another by its number on the disk, and gave Windows none (see "For
+  the Mac repository", 5). The core now asks Windows for it
+  (`store/folder/number.rs`), and the app asks the same way for the two
+  numbers a round compares itself (`FolderFiles.FileNumber`).
+- **A service's conflict copy goes to the Recycle Bin by the shell**
+  (`FolderFiles.Recycle`), with nothing asked and nothing shown. On a
+  disk that has no Recycle Bin (a shared folder on another computer)
+  Windows would delete it for good instead, so there the copy is left
+  where it is, and joined again each round, which changes nothing.
+- **The folder is watched with everything in it**, by one
+  `FileSystemWatcher` (`FolderWatcher`), where the Mac watches the
+  folder, `images` and `files` each by itself. Windows says when more
+  happened than it kept word of, and that is taken as a change too.
+  What the watcher says is still weighed against how the folder stood
+  when the last round left it (`FolderStanding`), as on the Mac.
+- **What starts a round by itself** besides its own timing: the app left
+  for another program or brought forward (`Application.Deactivated` and
+  `Activated`), and the PC going to sleep or waking
+  (`SystemEvents.PowerModeChanged`). The Mac's four notifications.
+- **The last round as the app quits keeps the dispatcher turning**, for
+  at most ten seconds (`App.WaitForTheLibraryFolder`), as the wait for
+  GitHub does: the round comes back to that thread.
+- **Where a field's rule lives.** The Mac's `FieldText` is
+  `Model\FieldText.cs`. A task's title and place and a column's name
+  have it inside `StoredBox`, which every one of them is; a note's
+  title in `NoteDetailView`; a task's notes in `TaskDetail`, which kept
+  what was typed apart from what is stored already; and Rename in the
+  sidebar where the dialog is asked for.
+- **Two copies are driven by the app's own `--folder-check`**
+  (`LibraryFolder\FolderCheck.cs`, the Mac's `FolderCheck.swift`), from
+  `tools\e2e\check-folder.ps1`. A run refuses it unless it is on a
+  library of its own, inside the check's own folder, with links
+  followed. What a copy says goes to a file in that folder: a program
+  with windows has nowhere else to say it. Its windows open behind
+  whatever is in front.
+- **The tests reach a database behind the app's back through Windows'
+  own SQLite** (`winsqlite3.dll`, in `LibraryFolderEditorTests`), as
+  the Mac's reach it through the system's. No package was added.
+- **A folder that stays out of reach is said in the log once**, and
+  again only when what failed changes: a round fails every minute, and
+  the Mac writes each one to the system's log, which forgets; this log
+  is a file that does not.
+- **Not brought over**: iCloud's hidden versions of a file
+  (`NSFileVersion`, and the seam for them in `FolderOutside`): Windows
+  has none, and OneDrive keeps a conflict as a second file, which is a
+  stray like any other. `followTheSetting`, which follows a bookmark:
+  there is none. `Workspace.isLibraryLocationShown`: the window is the
+  app's, not a window's. The copy of the app with an identifier of its
+  own that the Mac's folder check makes: a trial run here keeps nothing
+  outside its own data folder.
+
 ## Layout
 
 ```
@@ -558,6 +723,14 @@ core/                     heracles-core (Rust, edition 2024, UniFFI 0.32)
                           Mac's repository by its tools/emoji/generate.py,
                           with Unicode's license notice beside it), and
                           finding one in it
+  src/store/folder/       the library kept in a folder (the Mac's 0.8.0):
+                          counts and stamps, the library file, the join of
+                          two libraries, what is kept twice and what is
+                          gone, the file in and out of a folder (place.rs),
+                          pictures and PDFs carried (carry.rs), and a
+                          file's number on its disk (number.rs, which was
+                          written here: see "For the Mac repository")
+  src/folder.rs           what of that crosses to the app
   src/transfer.rs         import and export of files
   src/legacy.rs           the importer of the original (Electron) app's library
   src/changes.rs          the change feed
@@ -574,7 +747,9 @@ app/
                           actions; .Legacy.cs: the Electron app's library,
                           and the summary's words), Library, Navigation (AppLink,
                           NavigationPolicy), Transfer (which files a dialog
-                          offers, what an exported note is called)
+                          offers, what an exported note is called),
+                          FieldText (what a field showed when the keyboard
+                          came, so that it writes only what was typed)
     Workspaces/           PaneTree (immutable; what is dragged, PaneDrag, and
                           where it lands, PaneDropPlace, and what a drop
                           does to the tree), PaneDropZones (where a point in
@@ -643,6 +818,47 @@ app/
                           another), WhiteboardExport (a board as a PNG and
                           as a PDF, PdfDrawing), WhiteboardNoteView (the
                           pane, and WhiteboardBar)
+    MindMap/              a mind map. No view in these: MindMapDocument (what
+                          is stored, read and written back whole; .Tree,
+                          .Editing, .Groups), MapLayout (.Stack, .Lines: where
+                          everything is in every shape, and the outline),
+                          MapGeometry (what is under a point, where a drop
+                          lands, a relationship's curve), MapLook (the five
+                          looks and the colours), TopicBox (a topic measured;
+                          TopicTitle, which draws a title). The views:
+                          MapSurface (the pane's canvas, and what UI
+                          Automation is told), MapDrawing (what draws the map
+                          and the marks over it), MindMapController (the map
+                          in a pane; .Keys, .Typing, .Pointer, .Menu, .Panels,
+                          .Note, .Views, .Outside), TopicNoteSheet (a topic's
+                          note: a real editor), MindMapCoordinator (the app's
+                          end), MindMapExport (a map as a PNG and as a PDF),
+                          MindMapNoteView (the pane, and MindMapBar). Outside
+                          the folder: MainWindow.MindMap.cs (the menus),
+                          Workspaces/Workspace.MindMap.cs, and
+                          Support/CanvasViewport.cs and History.cs, which a
+                          whiteboard shares
+    LibraryFolder/        the library kept in a folder. No view in these:
+                          LibraryFolderPolicy (whether this run uses a
+                          folder, and which), LibraryFolderSetting (the
+                          choice, in a file beside the log), ThisPC (who
+                          this PC is, as the core is told), FolderChoice
+                          (the table for a folder that was chosen),
+                          FolderOutside (the clock and the Recycle Bin;
+                          FolderCore: the core's calls a round makes, so a
+                          test can stand in for either; FolderFiles: a
+                          file's number, the Recycle Bin, two spellings of
+                          one folder), FolderWatcher (the folder watched,
+                          and what else starts a round by itself;
+                          FolderStanding: how the folder stood when a
+                          round left it), LibraryFolderSync (the state and
+                          the rounds, FolderQueue, FolderTurn,
+                          RoundChanges; .Round.cs: look, take in, write,
+                          carry; .Asking.cs: choosing, the question and
+                          its answers, stopping), FolderCheck (one of two
+                          copies taking turns, for check-folder.ps1). Its
+                          view: LibraryLocationWindow (File > Library
+                          Location)
     Licenses/             PDFium.txt: the notices of PDFium and of what it is
                           built from, copied beside the program
     Emoji/                every emoji. Its namespace is Heracles.Emojis:
@@ -782,7 +998,9 @@ tools/e2e/                make-fixture, launch, capture, ui (UI Automation
                           check-pdf and check-whiteboard (the scripted
                           checks of a PDF and of a whiteboard),
                           look-whiteboard (pictures of a whiteboard, a PDF
-                          and a table)
+                          and a table), check-folder (two copies of the
+                          app on one library folder, taking turns, and the
+                          window of File > Library Location)
 tools/publish.ps1         a GitHub release from the packages: checks, a
                           draft, the files and the feed, then published,
                           and the feed read back from where copies read
@@ -808,6 +1026,8 @@ Swift tree to C# tree (`macos/Sources/HeraclesApp/` to `app/Heracles/`):
 | `Editor/*Table*`, `TableGeometry.swift` | `Editor/` (`TableBlockView.cs`, `EditorDocument.Tables.cs`, `BlockEditorController.Tables.cs`, `TableGeometry.cs`) |
 | `PDF*.swift`, `Workspace+PDF.swift` | `Pdf/`, `Workspaces/Workspace.Pdf.cs` (PDFKit is PDFium here: see Decisions) |
 | `Whiteboard/*`, `Workspace+Whiteboard.swift` | `Whiteboard/` (file for file, but `BoardHistory`, `BoardInk` and `BoardSnap` are in `BoardGeometry.cs`, and `WhiteboardCanvasView.swift` is `BoardViews.cs` and `BoardSurface.cs`), `Workspaces/Workspace.Whiteboard.cs` |
+| `MindMap/*`, `Workspace+MindMap.swift`, `CanvasViewport.swift`, `History.swift` | `MindMap/` (file for file, but `MindMapCanvasView.swift` and its `+Drawing` are `MapSurface.cs` and `MapDrawing.cs`, `TopicTextView.swift` is the editor's `BlockTextBox`, and what `Commands.swift` has of a map is `MainWindow.MindMap.cs`), `Workspaces/Workspace.MindMap.cs`, `Support/CanvasViewport.cs`, `Support/History.cs` |
+| `LibraryFolder/*`, `FieldText.swift`, `FolderCheck.swift`, `folder-check.sh` | `LibraryFolder/` (file for file, but `ThisMac.swift` is `ThisPC.cs`, `LibraryLocationView.swift` is `LibraryLocationWindow.cs`, and `FolderFiles` in `FolderOutside.cs` is only here), `Model/FieldText.cs`, `tools/e2e/check-folder.ps1` |
 | `BoardView.swift`, `TaskDetailView.swift`, `TaskSupport.swift` | `Boards/` |
 | `Navigation.swift` | `Model/Navigation.cs` |
 | `Updates.swift` (over Sparkle) | `Updates/` (the app's own: see Decisions) |
@@ -932,16 +1152,19 @@ tools\e2e\ui.ps1 tree                 # also: find, invoke, expand, select, setv
 tools\e2e\check-shell.ps1             # the scripted check of the window: 35 checks, exit code = failures
 tools\e2e\check-editor.ps1            # the scripted check of writing in a note, a table's cells among it: 27 checks
 tools\e2e\check-boards.ps1            # the scripted check of a board and a task: 39 checks
-tools\e2e\check-transfer.ps1          # the scripted check of File > Import and Export, through the system's dialogs, a CSV file among them: 13 checks
+tools\e2e\check-transfer.ps1          # the scripted check of File > Import and Export, through the system's dialogs, a CSV file and three kinds of mind map among them: 19 checks
 tools\e2e\check-pdf.ps1               # the scripted check of a PDF: its pages, the bar, Find, a page of its text, written out and brought back in: 32 checks
 tools\e2e\check-whiteboard.ps1        # the scripted check of a whiteboard: its things, the bar, a card made and typed in, the menus, two panes, written out, kept: 41 checks
+tools\e2e\check-mindmap.ps1           # the scripted check of a mind map: its topics and what each carries, the bar, titles set, a note, the menus, the outline, Find, two panes, written out four ways, a page of it and a map of a page, kept, the trash, a new one: 63 checks
+tools\e2e\look-mindmap.ps1            # pictures of a mind map as it opens, typed in, its note, every shape each in another look, a branch, the outline and Find, dark and light -> build\e2e\shots\mindmap-*.png, and two sheets of six for each
+tools\e2e\check-folder.ps1            # TWO real copies of the app on one throwaway library folder, taking turns through seven steps, a third start on what one of them left, and a fourth copy whose window is driven (File > Library Location, the folder taken away and put back): 37 checks, about five minutes, in build\folder-check (-Keep keeps it, with two pictures; -Theme light)
 tools\e2e\make-fixture.ps1 -Legacy    # a library folder holding only the Electron app's library, to be imported
 tools\e2e\check-legacy.ps1            # the scripted check of the first start on an Electron library: 20 checks
-tools\e2e\check-disc.ps1              # a packaged disc image, opened as a drive, and the app started from it, a PDF and a whiteboard shown: 26 checks (-Arch x64 for the other one)
+tools\e2e\check-disc.ps1              # a packaged disc image, opened as a drive, and the app started from it, a PDF, a whiteboard and a mind map shown: 27 checks (-Arch x64 for the other one)
 tools\e2e\check-installer.ps1         # a packaged installer run for real: installed, started, its folder replaced as an update does, removed again (-Arch x64; -Keep keeps its logs). REFUSES when Heracles is installed for this account
 tools\e2e\check-update.ps1            # a whole update rehearsed from a package, with nothing real in it, and the two that must be refused: 31 checks, about a minute on this PC now, six when it was first written (-Arch x64; -Look for pictures; -Theme light)
 tools\e2e\check-published-update.ps1  # AFTER a release: an old-looking copy with the real key takes the published update from GitHub: 11 checks (-Arch x64)
-tools\e2e\check-input.ps1             # REAL mouse and keyboard, for three minutes: typing, keys, clicks, right-clicks (the menu on text, an emoji from the panel), drags (cards, tabs, panes, the sidebar's rows), a whiteboard (select, move, type in a card, draw, the wheel, a note dragged onto it), a table's cells. 65 checks. Hands off while it runs
+tools\e2e\check-input.ps1             # REAL mouse and keyboard, for four minutes: typing, keys, clicks, right-clicks (the menu on text, an emoji from the panel), drags (cards, tabs, panes, the sidebar's rows), a whiteboard (select, move, type in a card, draw, the wheel, a note dragged onto it), a table's cells, a mind map (a click, Tab and Enter, Delete and undo, a title typed in, the menu by a slash, a topic dragged onto another, a note dragged from the sidebar, the wheel). 79 checks. Hands off while it runs
 tools\e2e\check-github.ps1            # a packaged build's GitHub board, with nobody signing in: a test run says why it does not connect, a trial run is given a code by GitHub itself. 17 checks, needs the network (-Arch x64)
 tools\e2e\look-editor.ps1             # pictures of a note of every kind of block, dark and light -> build\e2e\shots\editor-*.png
 tools\e2e\look-boards.ps1             # pictures of a board and of a task, dark and light -> build\e2e\shots\board-*.png, task-*.png
@@ -984,6 +1207,35 @@ program; a click or a drag must begin and end over one of the app's own
 windows; and an element scrolled out of view is refused (scroll to it
 first: its rectangle still says where it would be, which can be past the
 edge of its window).
+
+**`tools\e2e\check-folder.ps1` is the check of the library folder, after
+any change to `app\Heracles\LibraryFolder`, to `core\src\store\folder`, to
+how an editor saves, or to quitting.** It is the Mac's
+`macos/folder-check.sh`. Nothing real is in it: every folder it uses is
+in `build\folder-check`, which it empties first. Copy A ("Study PC")
+starts with `--folder-check a <that folder>` and writes its library to
+`build\folder-check\library`; copy B ("Kitchen PC"), never used, starts
+once the file is there and takes it. Each then works the app's own model
+(`LibraryFolder\FolderCheck.cs`) and waits for what the other did to
+arrive by the app's own rounds, a minute at most for each step: a page
+made on one and read on the other; edited on one; edited on both at once,
+which must leave two notes, one "(from …)"; a list whose two tasks are
+ticked one on each; a section deleted for good on one while a page in it
+is edited on the other, which must bring the section back; a picture; and
+B quitting by the app's own way out with a page made in the same turn,
+which A must receive. Each copy says what it does in `a.log` and `b.log`
+there (a program with windows has nowhere else to say it), ends with 0 or
+1, and checks its database with the core's own two checks. A third
+start, on B's library with no folder, finds the page B made as it quit.
+Then a fourth copy ("Loft PC"), never used, is started on the folder as
+an ordinary trial run and driven by automation: it has taken the
+library, File ▸ Library Location… says where it is kept and when it was
+last saved, the folder renamed away is said at the foot of the sidebar
+and in the window within a minute and a half, and renamed back it is
+caught up with by itself. **The two copies of the folder check open
+behind whatever is in front and take no keyboard; the fourth comes to
+the front.** No mouse, no keys, no clipboard. It refuses to start while
+any copy from `build\` is running: `ui.ps1` drives every one of them.
 
 **`tools\e2e\check-update.ps1` rehearses an update from start to finish,
 after any change to updates, to quitting, or to the package, and before a
@@ -1036,7 +1288,11 @@ whiteboard "Harbour board", with one of each kind of thing on it, each
 under an id of its own: `seed-shape`, `seed-card`, `seed-sticky`,
 `seed-link`, `seed-arrow`, `seed-ink`),
 `--theme-light` or `--theme-dark` (a testing aid: the theme, whatever
-Windows is set to), `--updater-feed <address>` (the feed to read, taken
+Windows is set to), `--folder-check a|b|check <folder>` (one of the
+copies `check-folder.ps1` starts: refused, with exit code 2 and a line
+in the log, unless `HERACLES_DATA_DIR` names a folder inside `<folder>`,
+and for `a` and `b` `HERACLES_LIBRARY_FOLDER` does too, with every link
+on the way followed), `--updater-feed <address>` (the feed to read, taken
 only in a run on a test library: the everyday app takes no feed from the
 command line), and `--install-update --pid <n> --target <folder> --version
 <v> [--restart]` (what the app starts the new version with when it quits:
@@ -1046,6 +1302,13 @@ A build cannot replace a program that is running: `tools\build.ps1 app`
 refuses while an instance started from `build\` is up. A test instance
 left open after a look at the screen is the usual cause. Stop it by path
 (the check scripts do, at their end).
+
+**Two more variables, read only in a run with `HERACLES_DATA_DIR` set**
+(`LibraryFolderPolicy`): `HERACLES_LIBRARY_FOLDER` names the one library
+folder such a run uses (with none named it uses none, whatever the
+person chose for the real app), and `HERACLES_DEVICE`, as
+`hardware|name`, says which PC it is, so that two runs on one PC are two
+PCs. `launch.ps1` sets neither, so no other check has a folder.
 
 `launch.ps1` sets `HERACLES_DATA_DIR` (`build\e2e\data`) and
 `HERACLES_LOG_PATH` (`build\e2e\heracles.log`) for the run; the real library
@@ -1068,6 +1331,20 @@ looking at (one showed Quick Open white on white in dark mode).
   changed anything. At a first start beside an Electron library: `legacy:
   imported <n> notes, <n> tasks, <n> images`, or `legacy: could not be
   imported: <reason>`.
+- Log lines of the library folder, each beginning `folder: `: once at
+  start `none`, `in use` or `a trial's own`; `a round failed while
+  <step>: <kind>: <what the system said>` (the steps are `looking at the
+  folder`, `taking in`, `writing`, `carrying pictures and PDFs`, `letting
+  go of the service's copies`), which the window says as "can't be
+  reached"; `a round could not take in the folder's library: <why>`; `it
+  holds another library: its question waits for an answer`; `its library
+  file could not be read and was set aside as <name>`; `choosing a
+  folder (<its name>) came to nothing: <why>`; `an answer (<which>) came
+  to nothing: <why>`; `a service's copy could not be moved to the
+  Recycle Bin: <why>`; `quit before the last round was over`. A round
+  that fails the same way as the one before it says nothing. A folder is
+  named by its last part only, and a note's title or text never. A copy
+  of the folder check adds `folder-check: <what it said>`.
 - Log lines of updates, each beginning `updates: `, in the Mac's words where
   it says the same: `off: <why>` or `on, reading <feed>` once at start;
   `found <version> (<build>)`, `nothing newer in the feed` or `stopped:
@@ -1144,6 +1421,28 @@ looking at (one showed Quick Open white on white in dark mode).
   `PdfUnlock` and `PdfWrongPassword`. The foot of the sidebar while PDFs
   come in: `SidebarImporting`. Menu items: `ExportPdf`, `MakePageOfPdf`,
   `FindInPdf`.
+- Of the library folder: the menu item `LibraryLocationItem` (File ▸
+  Library Location…); its window `LibraryLocation` (look `-Within` it),
+  with `LibraryLocationPath` (a text box: its value is the folder, or "On
+  this PC only"), `LibraryLocationState` (named by its line: "Up to
+  date. Last saved to the folder at 3:35 PM."), `LibraryLocationTrial`,
+  `LibraryLocationMadeInside`, `LibraryLocationSetAsideSays` and
+  `LibraryLocationSetAside` (a text box: where this PC's notes were set
+  aside), `LibraryLocationNotice` (what came of a choice or an answer
+  that was not carried out), and the buttons `LibraryLocationChoose`
+  (which brings up the system's folder dialog: **a check must not press
+  it**, and in a trial run it is `DISABLED`), `LibraryLocationShow`
+  (opens File Explorer: not for a check either), `LibraryLocationStop`
+  and `LibraryLocationDone`; while it asks its question,
+  `LibraryLocationQuestion`, `LibraryLocationAddMineSays`,
+  `LibraryLocationUseThatSays`, and the buttons `LibraryLocationAddMine`,
+  `LibraryLocationUseThat`, `LibraryLocationCancel` and
+  `LibraryLocationDone`. The foot of the sidebar when something is wrong
+  with the folder: `SidebarFolder` (a button named by its line; `invoke`
+  opens the window; not showing when all is well: ask with
+  `Find-UiShown`). A PDF whose file
+  has not come from the folder yet is `PdfMissing` as before, and
+  `PdfMissingText` is named by what it says.
 - Of a whiteboard: `Whiteboard:<leafId>` (a Pane named "Whiteboard"; its
   item status is `6 things, 1 selected, typing in a card, select, 100%`,
   with only the parts that hold; **`invoke` is a click in the middle of
@@ -1163,6 +1462,38 @@ looking at (one showed Quick Open white on white in dark mode).
   the rest go by name), `NewWhiteboard`, `ExportWhiteboardPdf`,
   `ExportWhiteboardPng`. **Nothing here moves, sizes or draws**: those
   are the mouse's, and `check-input.ps1` does them.
+- Of a mind map: `MindMap:<leafId>` (a Pane named "Mind map"; its item
+  status is `10 topics, 1 boundary, 1 relationship, 0 selected, map,
+  classic, 84%`, and then whatever is open on it: `typing`, `branch`,
+  `note`, `menu`, `found 1 of 2`, `read only`; as an outline the shape's
+  word is `outline`). Each topic is `MapTopic:<id>`, named by its title
+  (one that stands for a note, by the note's icon and name), with an
+  item status such as `level 2, selected, typing, folded, to do, colour
+  red, markers ..., labels a|b, note, link, picture` (`centre`,
+  `floating` or `summary` in place of the level). Invoke or select one
+  to select it as a click would; set its value to give it a title. The
+  title being typed is `MapTitle`, the menu opened with a slash
+  `MapMenu`, the button over a branch shown alone `MapWholeMap`. The
+  bar: `MapDo:<command>` (`AddChild`, `AddSibling`, `Relationship`,
+  `Boundary`, `Summary`, `Checkbox`, `Marker`, `Note`), `MapColour` (its
+  item status the colour; its menu's items are `MapColour:<name>` and
+  `MapColour:none`), `MapShape` and
+  `MapShape:<map|right|left|org|tree|timeline|fishbone|same>`, `MapLook`
+  and `MapLook:<name>`, `MapViewMap` and `MapViewOutline` (`chosen`),
+  `MapZoomOut`, `MapZoom`, `MapZoomIn`, `MapZoomFit`, and while finding
+  `MapFind`, `MapFound` (`1 of 2`), `MapFindPrevious`, `MapFindNext`,
+  `MapFindDone`. Menus: `MindMapMenu` (its items are
+  `MapMenu:<command>`, `MapMenuColour`, `MapMenuShape`, `MapMenuLook`),
+  `NewMindMap`, `ExportMindMapPdf`, `ExportMindMapPng`,
+  `ExportMindMapOpml`, `FindInMindMap`, `MakeMindMapOfPage`,
+  `MakePageOfMindMap`, `MindMapAsOutline`. The seed's map is "Harbour
+  map": `seed-centre`, `seed-there`, `seed-ferry`, `seed-car`,
+  `seed-sum`, `seed-stay`, `seed-hotel`, `seed-walk` (which stands for
+  the note "Trip"), `seed-picture`, `seed-ideas`, the boundary
+  `seed-frame` and the relationship `seed-line`. **A topic just made and
+  given no title goes when the caret leaves it**: a check names it
+  before it does anything else. Nothing here drags, types a key or
+  right-clicks: `check-input.ps1` does.
 - Automation ids of a board: `Board:<leafId>`, `Column:<columnId>` (named
   by the column; its item status is `2 cards`), `ColumnName:<columnId>`
   (a text box: the name is changed where it is), `ColumnMenu:<columnId>`
@@ -1943,12 +2274,160 @@ rules, the Mica backdrop problem, and everything about the RDP control.
   (`core/tests/files.rs`): it joined the parts of a path with the
   system's separator and compared with a forward slash. See "For the Mac
   repository", 4.
+- **The library folder (0.8.0), which is all about files, and so about
+  what Windows does with them.** Each of these was found by a test that
+  failed or by trying it, on 2026-12-22:
+  - **The Mac's core gave a file no number on Windows**, and three of
+    its own tests failed here for it (`folder_file`: a copy swept away is
+    forgotten, a copy the look found good is not checked whole again;
+    `folder_place`: a file replaced is seen as changed when its size is
+    the same). The core told one file from another by its number on the
+    disk (the inode), read through a call only Unix has, with "none"
+    written for every other system. So on Windows a library file
+    replaced by another of the same size and date was not seen as
+    changed, every private copy was checked whole twice, and a working
+    copy put back from a backup kept its id, which the Mac's design
+    names as the one thing Windows did not do. **Rust's standard library
+    will not give a file's index or its change time on Windows yet**
+    (`file_index`, `change_time`: "use of unstable library feature"), so
+    `number.rs` asks Windows itself, with two calls of `kernel32`
+    declared by hand and no new crate. Thirteen more of the core's tests,
+    which the Mac had marked as Unix's alone, run here now.
+  - **A file is opened for nothing, to be asked about.** With no right
+    to read or write asked for, Windows opens a file that another
+    program holds for itself, and the asking stops nobody renaming or
+    removing it. Asked for the right to read, it is refused. (Rust:
+    `access_mode(0)`. C#: `CreateFileW` with 0, since `File.OpenHandle`
+    always asks for one.)
+  - **A file cannot be put in the place of one another program holds.**
+    Tried, with a small program: a rename over a file that is open
+    without leave to delete it is "Access is denied", whatever else the
+    holder allowed; a file held with nothing shared cannot be copied
+    either ("being used by another process"); a hard link from it is
+    always made. A scanner reading a file just written, or a service
+    sending it, holds it so for a moment. So the core tries a refused
+    rename again for a little over half a second (`rename` in
+    `place.rs`) before it believes it, and a round that still fails
+    says the folder cannot be reached and tries again a minute later.
+  - **A folder's listing gives old news of what is in it.** How the
+    folder stands (`FolderStanding`) is read from each thing's date and
+    size, and Windows keeps a copy of those in the listing of the folder
+    above, brought up to date only now and then. Each thing is asked
+    itself (`Refresh`). And **Windows dates a file by a clock that moves
+    in steps of a few thousandths of a second**: a folder made and a
+    file put in it within one step have one date, so a test of the
+    standing that did both at once saw no change. Things a moment apart,
+    as a service brings them, do differ.
+  - **`desktop.ini` made an empty folder "a folder of other things".**
+    Windows keeps such files out of sight by marking them hidden, where
+    a Mac begins their names with a dot, which the core passes over. A
+    folder that has an icon of its own, or is the top of OneDrive, holds
+    one. The core passes over a hidden file on Windows now.
+  - **`Library.heracles` is `library.heracles` to Windows**, and was
+    both the library file and a stray of it to the core, which compared
+    the names as written: joined as a stray, it would have gone to the
+    Recycle Bin, the folder's own file with it. Names are judged without
+    their capitals on Windows now. (A Mac's own disk reads names the
+    same way: see "For the Mac repository".)
+  - **A wait that sleeps "a thousandth of a second" sleeps a sixtieth.**
+    The first measurement of how long a round holds the thread that
+    draws said 16.5 ms, five times running: it was the test's own wait
+    for the round, sleeping between looks. The thread is kept turning by
+    `Dispatcher.PushFrame` while it is measured, and the number is 0.2
+    ms (see "Parity").
+  - **The clock stepped back seven minutes in the middle of the work**
+    (15:27 became 15:21), and `dotnet build` then built nothing: a test
+    file just written was "not found" by the test run. `--no-incremental`,
+    as these notes already say.
+  - **In C#, the three times in `BY_HANDLE_FILE_INFORMATION` are two
+    halves each.** Written as one whole number apiece, each is set
+    further along than Windows sets it, and the file's index is read
+    from the wrong bytes. A test compares the app's number with the
+    core's for one file.
+  - **A check script's own first line**: under strict mode an empty
+    result of a function is nothing at all, and has no `Count`. Wrap the
+    call in `@( )`.
+  - **`sed -i` in Git Bash takes the line endings off a `.ps1`.** Put
+    them back (`sed -i 's/$/\r/'`) and ask `file` what it is.
+
+- **A resource reference set in a view's constructor can answer at
+  once.** `MapSurface` hears of the theme through a property bound to
+  one of the theme's brushes. In a test there is no theme and nothing
+  happens; in the app the brush is found while the constructor is still
+  running, and the callback reached a controller that had no surface
+  yet. The app died opening its first mind map, with every unit test
+  passing. The surface says when it is made (`isMade`).
+- **The window hears of a save a moment after it is made.**
+  `AppModel.DocumentChangeFor` is filled from the core's feed, which the
+  app posts to its dispatcher, so straight after `SaveDocument` it still
+  names the save before. A coordinator that takes its new revision from
+  it is one behind. A mind map looks, at every change, whether another
+  view has saved: it found its own save newer and read it back in, over
+  a topic just made, which a save leaves out while it is empty. A new
+  topic vanished a third of a second after it was made unless something
+  was typed. `MindMapCoordinator.Save` asks the library for the
+  revision, and a change with its own name on it is never read back.
+  The tests post at once, so one of them holds the feed back
+  (`ASaveOfItsOwnHeardOfLateIsNotReadBackOverATopicJustMade`).
+  `WhiteboardCoordinator` reads the same late number, and is saved by
+  only ever reading after another view handed over.
+- **UI Automation puts the keyboard on an element before it sets its
+  value.** `MapTopicPeer.SetFocusCore` selected the topic as a click
+  would, which ended the typing in it and took the empty new topic away
+  before the value arrived. A topic being typed in keeps its caret when
+  it is focused.
+- **An exception inside a UI Automation call comes back to the script
+  as "Operation is not valid due to the current state of the object" or
+  "Unrecognized error"**, with no message of its own, no trace, and
+  nothing in the log. What went wrong is found by logging where the
+  state changes (`Environment.StackTrace`), not by reading the script.
+- **A `ToggleButton` toggled through UI Automation is flipped, not
+  clicked**: its `Click` does not run. What must do something when
+  pressed is a `Button`. And a menu item that is greyed out cannot be
+  invoked at all: a check asks whether it is, or leaves it alone.
+- **PDFium decides which way a page's text runs from where its pieces
+  of one glyph lie.** On a page of short titles far apart, with each
+  glyph a piece of text of its own, it reads downwards, a letter to a
+  line. See Decisions (a map's PDF).
+- **A check that touches no mouse is still told where the mouse is**
+  (0.8.0). `check-editor.ps1` failed one check, "emoji: Format > Emoji
+  opens the panel, for the text", whenever it was run after
+  `check-input.ps1`, on the dev build and then on a package: the line of
+  words under the emoji named an emoji, where the check wanted "Choose
+  an emoji". The real pointer had been
+  left in the middle of the window by the last thing `check-input` does
+  (from 0.8.0, the wheel over a mind map), the panel opened under it, and
+  that line names the picture the pointer rests on. The app was right.
+  The check now takes either, and `check-input` puts the pointer back
+  where it found it. Whatever a check reads that follows the pointer (a
+  line like that one, a tint, a tooltip) needs the same care.
+
+- **Half a second is a guess** (0.8.0). On the x64 package, under
+  emulation, `check-input.ps1` failed its first two steps in a table:
+  the caret put in a cell far down the page scrolls it into view, the
+  script waited half a second and clicked, and the click landed where
+  the cell had been. Run again it passed. The click now waits until the
+  cell's place is the same twice running. A real click after anything
+  that scrolls wants that wait, not a count of milliseconds.
 
 ## For the Mac repository
 
 Core changes made here that the Mac repository can take. Each is portable:
 the core's own tests pass with it on Windows, and nothing is behind a
 Windows-only switch except where a comment says so.
+
+**As of 2026-12-22 the core here is the Mac's at `aa2a401` (its 0.8.0)
+plus changes 2 to 8 below, which the Mac has still to take.** It was
+brought over as the top of this file says: `ffi.rs` and `model.rs`
+merged with `git merge-file`, with nothing to settle by hand this time;
+`store/tasks.rs` and `tests/files.rs`, which the Mac had not touched,
+were left as they are here; everything else was copied, the whole of
+`store/folder/` and the mind map's files among it. Besides the files
+named in the next paragraph, these are now not the Mac's byte for byte:
+`store/folder/mod.rs`, `identity.rs`, `file.rs`, `place.rs`, the new
+`number.rs`, and the tests `folder_identity.rs`, `folder_library.rs`
+and `folder_place.rs` (changes 5 to 8). What follows is the record up
+to 0.6.0.
 
 As of 2026-12-13 the core here is the Mac's at `05fea4b` (three commits
 past its 0.6.0) plus changes 2, 3 and 4 below, which the Mac has still
@@ -2001,6 +2480,71 @@ arrives with the Mac's core.
    Windows is a backslash where the test expects `ab/abcd…`. It joins
    them with a forward slash now. The store itself was right; only the
    test's helper was not portable.
+5. **A file's number on Windows** (2026-12-22: the new
+   `core/src/store/folder/number.rs`, and `identity.rs`, `file.rs`,
+   `place.rs` and `mod.rs` beside it). The library folder tells one file
+   from another by its number on the disk, and the Mac's core had one
+   only on Unix: `number_of` gave 0 everywhere else, `mark` gave nothing,
+   and `home` gave nothing, with a comment each saying so. On Windows the
+   number is now the file's index, the disk's number its volume's serial
+   number, and the time anything about it last changed the one Windows
+   keeps, all asked of the system for a file opened with no right to
+   read or write it (two calls of `kernel32`, declared in `number.rs`;
+   no new crate, and the standard library's own `file_index` and
+   `change_time` are not stable). **Nothing changes on a Mac**: each
+   Unix function is as it was, but that `home` now reads the number
+   through `number::file_number`, which makes the same call it made, and
+   `mark_of` and `number_of` in `place.rs` are handed the path too,
+   which Unix does not use. `folder_internals::file_number` is there for
+   the tests. **The design's sentence "Windows has no such number here,
+   and nothing is checked there" no longer holds**, and the Mac's
+   `docs/superpowers/specs/2026-12-21-library-folder-design.md` should
+   say so when it takes this.
+6. **What a look passes over on Windows** (`place.rs`,
+   `as_the_disk_reads` and `kept_out_of_sight`, both behind a Windows
+   switch). Names are judged without their capitals, since Windows reads
+   `Library.heracles` as `library.heracles`: compared as written, the
+   file was the library file and a stray of it at once. And a file
+   marked hidden does not make a folder "one that holds other things",
+   as a name that begins with a dot does not: an empty folder with an
+   icon of its own holds a hidden `desktop.ini`. **The first of these is
+   true on a Mac too**: a disk formatted as a Mac formats it by default
+   does not tell capitals apart, so `Library.heracles` there is found as
+   the library file and is also listed, by its own name, as a stray. It
+   takes a person renaming the file by hand, and the stray would be
+   joined (changing nothing) and moved to the Trash, the folder's file
+   with it, until the next round writes it again. Not changed for the
+   Mac here, because a Mac's disk can be formatted either way and the
+   name alone does not say which; the Mac's own repository is the place
+   to settle it (comparing the two files' numbers would).
+7. **A refused rename is tried again** (`place.rs`, `rename`, behind a
+   Windows switch; elsewhere it is `std::fs::rename` as before). Windows
+   refuses to put a file in the place of one another program holds, and
+   such a hold passes in a moment. The three renames into the folder and
+   the one that sets an unreadable file aside go through it.
+8. **The tests that needed a file's number run on Windows too** (the
+   thirteen marked `#[cfg(unix)]` in `folder_identity.rs` and
+   `folder_library.rs` are `#[cfg(any(unix, windows))]`, and read the
+   number through `file_number`, not `MetadataExt::ino`), and six are
+   new, each behind a Windows switch: in `folder_place.rs` a folder that
+   refuses new files (the twin of the Unix test, with `icacls` where
+   that one has `chmod`), the library file with a capital, a file
+   Windows keeps out of sight, a file another program holds for a
+   moment and one it goes on holding; in `folder_library.rs` a day's
+   safety copy another program holds (the twin of the Unix test of one
+   that cannot be read). Two Unix tests stay Unix's: they use `chmod`.
+   `number.rs` has three tests of its own.
+
+9. **Mind maps changed nothing in the core** (2026-12-22). Two things of
+   the Swift worth a look, neither a fault seen on the Mac: a view of a
+   map tells its own save from another's by revision alone when it looks
+   for one before a change (`mindMapWillBeUsed`), which is right only
+   while the model records a save before `save()` returns, as it does
+   there; and the test of any layout (`MapLayoutTests`) takes a line's
+   head to be the first topic whose edge the line starts on, which a
+   floating tree's line can share with a topic of another tree (seed 147
+   of the generator as ported here). The test here asks the line for its
+   head.
 
 ## Parity with the Mac app
 
@@ -2232,6 +2776,113 @@ From the Mac's 0.6.0 (built 2026-12-13, in 0.6.0):
 Not brought over from 0.6.0, on purpose: see the end of its Decisions
 entry.
 
+From the Mac's 0.8.0 (built 2026-12-22; its mind-map parts are with the
+mind map):
+
+- [x] The core's library folder on Windows: a file told from another by
+      its number, a working copy that knows the file it lives in, a look
+      that judges names as Windows reads them, a rename tried again (see
+      "For the Mac repository", 5 to 8. The core's 937 tests pass here,
+      1 ignored as on the Mac; 13 of them the Mac ran on Unix alone, and
+      9 are new)
+- [x] File ▸ Library Location…: where the library is kept, Choose
+      Folder…, Show in File Explorer, Stop Using This Folder, the one
+      line of state, and the same line at the foot of the sidebar when
+      something is wrong, which opens the window (the window made and
+      read in no window, 9 tests, its folder dialog stood in for;
+      `check-folder.ps1` in the real window by automation, where the
+      folder was renamed away and back; looked at, dark and light.
+      **Choose Folder… has never brought up the real dialog, and no
+      folder was ever chosen by a person**: a trial run can choose no
+      folder, and the real app was not run)
+- [x] What is in the folder is chosen with care: the table of the
+      design, one test for each row and one for each way an answer can
+      fail; the question (Add This PC's Notes to It, the default; Use
+      That Library; Cancel); a folder of other things given a `Heracles`
+      folder; a library never used giving way unasked (the Mac's tests
+      of asking and of choosing carried over, 35 and 28 here, on two PCs
+      that are two libraries in two throwaway folders of one PC)
+- [x] The round: look, take in, write, carry; a file that cannot be
+      read, is newer, is another library's, or cannot be joined; a
+      service's conflict copy joined and moved to the Recycle Bin, and
+      left where there is none; the write turned back three times (the
+      Mac's round tests carried over, but for its five of iCloud's
+      hidden versions: 23 here; a file really sent to the Recycle Bin
+      and taken out again, once, by a test that runs only when asked,
+      `HERACLES_TEST_RECYCLE=1`)
+- [x] Rounds that start by themselves: the folder watched, a minute's
+      tick, five seconds after a change, the app left or brought
+      forward, the PC asleep or awake; and the last round as the app
+      quits, ten seconds at most (the Mac's 14 timing tests carried
+      over, with Windows' own watcher on a real folder, and two of the
+      watcher by itself; **the PC was never put to sleep, and the app
+      never left for another program by a hand**: what each calls is
+      called by the tests)
+- [x] Pages changed on both PCs kept twice, a save that names the
+      revision it was made from, for a page and a whiteboard; a save
+      that failed keeping that revision; a picture and a PDF that arrive
+      after their note showing by themselves (the Mac's editor tests
+      carried over, but for its three of a mind map, and three more
+      here: 16, with real editors, boards and a PDF pane in no window)
+- [x] A field writes only what was typed in it: a note's title, a
+      task's title, place and notes, a column's name, Rename in the
+      sidebar (the Mac's 12 tests of the rule; a test each of the stored
+      box, the title in its pane and a task's notes; and `check-shell`
+      and `check-boards`, which rename a note, a column and a task as
+      before)
+- [x] **Twelve of the app's rules were broken on purpose, one at a
+      time**, after their tests had passed: a save naming the latest
+      revision and not the one it was made from, the editors not handing
+      over before a join, a put's mark taken as this PC's own whatever
+      file is there, a library used at the last moment replaced all the
+      same, the watcher's word of the round's own writing starting
+      another round, a stored box handing over its text whenever the
+      keyboard leaves, an unreadable file set aside at once, what a join
+      stores counted as a change made here, a library never used written
+      over by one never used, the file written when nothing is owed, a
+      file with no id of its own not joined, and the watcher starting
+      rounds while the folder cannot be reached. **Ten were caught at
+      once. Two were not**: the fifth, because the test of it had been
+      loosened here to allow one round more than the Mac's does, and the
+      last, which no test of the Mac's reaches either (how the folder
+      stands stops the same loop first). The one test was made as strict
+      as the Mac's and the other given a check of its own, and both now
+      fail when the rule is broken
+- [x] Two real copies of the app on one folder: `check-folder.ps1`, 37
+      checks, all seven steps on both copies in under a minute between
+      them, both databases whole, the page made as one quit found on
+      the other and in its own library afterwards
+- [x] How long a round with nothing to do holds the thread that draws,
+      with 2,000 pages in 20 sections and 10 lists of 20 tasks (a
+      library file of 17 MB): 0.2 ms at best of five rounds and 2.1 ms
+      at worst, each round 12 to 22 ms from start to end; the design's
+      limit is 20 ms (`LibraryFolderLimitTests`, which runs only when
+      asked: `HERACLES_MEASURE=1`. Measured on the debug build of the
+      app with the release build of the core, on the ARM64 PC. The
+      Mac's other two measurements, of stamping and joining and of
+      making the file, are the core's own test, `folder_size.rs`, which
+      is ignored unless asked for and was not run here)
+
+Different from the Mac's 0.8.0, on purpose or by what Windows is:
+
+- **A folder that is renamed or moved is not followed.** The Mac keeps a
+  bookmark; here the choice is a path (see Decisions). The folder is
+  said to be out of reach until it is chosen again.
+- **iCloud's hidden versions are not looked for**: Windows has none.
+- **A conflict copy on a disk with no Recycle Bin is left where it is**,
+  and joined again each round. The Mac's Trash refuses there too, with
+  the same result.
+- **A PC is named as Windows names it**, so a copy kept is "(from
+  STUDY-PC)", in the PC's own spelling.
+- **The window is not a sheet**, and is one for the whole app.
+- **The path in the window is shown whole**, on as many lines as it
+  takes; the Mac cuts it in the middle.
+- **A working copy's id belongs to the installation of Windows**, not to
+  the hardware (see Decisions).
+- **Changes from another PC reach a title that is being read as fast as
+  the pane is drawn again**, which is at every change of the library, as
+  everything in the window is.
+
 What the Mac's 0.5.0 lists that was here already, having come from here:
 columns renamed and moved, a task in a window of its own, New Window,
 Format ▸ Divider, Return and Down in a title, the menu on a search
@@ -2240,6 +2891,23 @@ result, an import's errors by name, errors in plain words.
 Not brought over, on purpose: `--snapshot` (pictures are
 `tools\e2e\capture.ps1` and the `look-*.ps1` scripts here), and the
 outline view (see Decisions: the list was kept).
+
+**Mind maps (the Mac's 0.7.0)** are here whole: a map as a kind of note
+(File ▸ New Mind Map, the sidebar's New menu and its right-click menus,
+its icon), the pane and its bar, the Mind Map menu, the menu opened with
+a slash and the right-click menu, typing and the keys, the mouse (a
+drag with its landing shown, Alt to copy, a box, moving and zooming),
+what a topic carries (a checkbox, markers, labels, a colour, a link, a
+picture, a note typed with the page's editor), relationships,
+boundaries and summaries, the seven shapes and the five looks in light
+and dark, the outline, Find in Mind Map, folding, a branch shown alone,
+a map made of a page and a page of a map, pasted text and blocks as
+topics, a note dragged from the sidebar, XMind, FreeMind and OPML files
+brought in (a file of several sheets as a section), a map written out
+as a PDF, a picture, OPML and Markdown, and undo and redo of all of it.
+Where it differs from the Mac is in Decisions ("Claude's calls about
+mind maps"). Not brought over, on purpose: its `--snapshot` and its
+self-test.
 
 ## Spike findings
 
@@ -2518,6 +3186,47 @@ swaps in the text box and puts the caret where the click was.
 
 ## Not verified
 
+- **The library folder with anything real (0.8.0).** Everything it has
+  done, it has done in throwaway folders on this one PC, on one disk,
+  between copies of this one app. Never tried, each for want of the
+  thing itself:
+  - **A real OneDrive folder**, or any service's: how late its files
+    arrive, what it names a conflict copy (the round takes any
+    `*.heracles` beside the library file that is this library's), a file
+    taken off the disk to save room and brought back when it is read
+    (the core reads it as any file: what Windows does if that takes
+    long, or cannot be done, has not been seen), and whether OneDrive
+    holds the library file in a way that refuses its replacement while
+    it sends it (the core tries again for half a second; past that the
+    round fails and the window says "can't be reached" until the next).
+  - **A second PC**, and so two clocks, two names, two installations of
+    Windows, and anything carried from one to the other.
+  - **A Mac on the same folder.** The file is the core's on both, and
+    the core's tests are the same tests; no file a Mac wrote has been
+    read here, and none written here has been read by a Mac.
+  - **The folder chosen by a person.** Choose Folder… has never brought
+    up the system's dialog: a trial run can choose no folder but the one
+    it was started with, and the real app, which can, was not run. The
+    window's tests stand in for the dialog. Show in File Explorer has
+    never opened anything.
+  - **A folder on another disk, a memory stick, or a shared folder on
+    another computer**: the file copied in under a dotted name and then
+    renamed (the core's tests do this on one disk, by asking for it), a
+    disk that numbers its files differently or not at all, a watcher
+    that hears nothing (the minute's tick is there for it), and a disk
+    with no Recycle Bin (tested with a stand-in that refuses).
+  - **Sleep and waking, and the app left for another program**: what
+    each calls is called by the tests, and Windows has never called it.
+  - **Quitting by signing out or shutting down**, where Windows gives a
+    program less than the ten seconds the last round may take.
+  - **A working copy put back from a backup, or a data folder copied**,
+    on a real PC: the core's tests do both in a temporary folder, which
+    is on the disk Windows formats, where a file's index is what this
+    relies on.
+  - **A path longer than 260 characters**, which the app's own call for
+    a file's number allows for and nothing has tried.
+  - **The x64 build**, and Windows 10.
+  - **A person**: nobody has typed on two PCs.
 - **A whiteboard under a person's hand (0.6.0).** A script has used one
   with a real mouse and keyboard (`check-input.ps1`: what is listed
   under "Parity"), and it was looked at in pictures. Nobody has used
@@ -2859,6 +3568,29 @@ swaps in the text box and puts the caret where the click was.
   `Heracles.iss`) have never run.** They would run on a PC whose only
   copy is an installed one, at its uninstall.
 
+- **A mind map under a person's hand (0.7.0).** Scripts have used one:
+  `check-mindmap.ps1` by automation, and `check-input.ps1` with a real
+  click, Tab, Enter, Delete, Ctrl+Z, a double-click into a title, Esc,
+  the slash menu, a topic dragged onto another, a note dragged from the
+  sidebar, and Ctrl with the wheel. Its pictures were looked at in every
+  shape and look, light and dark. Nobody, and no script, has: dragged a
+  topic between two others and watched the gap marked, drawn a
+  relationship with the mouse, drawn a box, dragged a picture file in
+  from Explorer, pasted from another program (the tests use a clipboard
+  of their own), typed with an input method, chosen a marker from the
+  panel or a picture from the file dialog, right-clicked, used a touch
+  screen or a pen, or opened a map of thousands of topics (the Mac's
+  limit test was not ported: how a large map draws and drags here is
+  not measured). A file saved by XMind itself was not tried, only one
+  written by the checks in the form XMind writes. The PDF was read back
+  by PDFium only. `check-disc.ps1` gained a check of the seeded map and
+  was not run, and no package or x64 build was made with mind maps.
+  Windows going from light to dark with a map open was not watched.
+  Of the Mac's 314 tests of a map's views, 87 were written here (the
+  keys, typing, the pointer, the menu, a note, the views, the clipboard
+  and drops, the coordinator, the window, export); its tests of the
+  model were all ported.
+
 ## Known faults
 
 Found and not yet fixed. Each is small; none loses data.
@@ -2973,6 +3705,33 @@ Found and not yet fixed. Each is small; none loses data.
   uninstaller leaves it (`%APPDATA%\Heracles`) and the log
   (`%LOCALAPPDATA%\Heracles`) where they are. On purpose, and said
   nowhere in the uninstaller's own window.
+- **A library folder that is renamed or moved is not followed** (0.8.0):
+  the window says it cannot be reached, for good, until it is chosen
+  again where it now is. The Mac follows it by a bookmark.
+- **While another program holds the folder's library file for itself for
+  more than half a second, a round fails**, and the foot of the sidebar
+  says "The folder can't be reached" until the next round, a minute
+  later at most, though the folder is there. Nothing is lost by it.
+- **A PDF whose file is missing says it "hasn't arrived from the folder
+  yet" whenever a folder is in use**, even one whose file was lost on
+  this PC and is in no folder. As on the Mac.
+- **A conflict copy in a folder on a disk with no Recycle Bin is taken in
+  again at every round**, a whole check of a library file each time,
+  for as long as it is there. Nothing changes by it; removing the copy
+  by hand ends it.
+- **The first line of the Library Location window is a text box**, so
+  that the path can be selected: a screen reader reads it as one to type
+  in, which it is not.
+
+- A mind map's PDF draws its titles as outlines, so it is larger than
+  one of text alone, and a reader marks a word it found where the text
+  that is not drawn lies, which is the font's plain weight and a little
+  off under a bold title.
+- A floating topic keeps its place when the map's shape changes, and
+  can then lie over another topic. A branch shown alone that takes the
+  map's shape has its children on both sides. Both as on the Mac.
+- Only the first 400 topics of a map, in the order they are laid out,
+  are told to a screen reader one by one.
 
 ## Current state (update in every commit)
 
@@ -2986,9 +3745,81 @@ package and check everything again, since the build number is the commit
 count. The status a session is shown when it starts says nothing of what
 is on GitHub.
 
+**0.8.0 (2026-12-22): mind maps and a library folder: the Mac's 0.7.0
+and 0.8.0.** On the owner's word (quoted under Decisions). **This commit,
+the 63rd, is the one 0.8.0 is built from**, as build 63. The commit after
+it says how the release went, at the very end of these notes ("0.8.0").
+What changed, all of it in this one commit:
+
+- **The core is the Mac's at `aa2a401`**, merged as the top of this file
+  says: mind maps as a kind of note (`doc/mindmap.rs`), XMind, FreeMind
+  and OPML files read (`formats/`), and the library folder (`folder.rs`,
+  `store/folder/`), with what Windows needed there ("For the Mac
+  repository", 5 to 8: three of the Mac's own tests failed here until a
+  file had a number on Windows). Two changes of form, the fifth and the
+  sixth: **a library that 0.8.0 has opened is refused by any earlier
+  version**, as at 0.6.0.
+- **Mind maps** (`app\Heracles\MindMap`, `MainWindow.MindMap.cs`,
+  `Workspaces\Workspace.MindMap.cs`), and the pan, zoom and undo that a
+  whiteboard now shares with them (`Support\CanvasViewport.cs`,
+  `History.cs`).
+- **The library folder** (`app\Heracles\LibraryFolder`), and a field
+  that writes only what was typed in it (`Model\FieldText.cs`): a note's
+  title, a task's fields, a column's name, Rename in the sidebar. A
+  page, a whiteboard and a mind map each save from the revision they
+  were made from, and ask again for a picture when files arrive.
+- The menus: File ▸ New Mind Map, Library Location…, and Export Mind Map
+  as PDF…, as PNG… and as OPML…; Edit ▸ Find in Mind Map…; View ▸ as
+  Outline; Note ▸ Make a Mind Map of This Page and Make a Page of This
+  Mind Map; a Mind Map menu. **Note ▸ Duplicate now copies the note
+  whatever has the keyboard** (see Decisions).
+- Checks: `check-mindmap.ps1` (new, 63), `look-mindmap.ps1` (new),
+  `check-folder.ps1` (new, 37, two real copies of the app),
+  `check-transfer.ps1` (19: three kinds of mind map in, OPML out),
+  `check-input.ps1` (79: a mind map under the real mouse and keyboard),
+  `check-disc.ps1` (a mind map shown from the disc).
+- `VERSION` is 0.8.0. The README, release notes for 0.8.0, these notes.
+
+How it was checked before this commit, all on the ARM64 dev PC, on the
+two halves joined:
+
+- 937 Rust tests in 42 programs (1 more is ignored, as on the Mac: it
+  measures a library's size) and 1,846 app tests pass, with no warnings.
+  4 more of the app's are skipped unless asked for: the two from before,
+  and two of the library folder's, one that times how long a round
+  holds the thread that draws (0.2 to 2.1 ms against a limit of 20, with
+  2,000 pages) and one that sends a file to the real Recycle Bin and
+  takes it out again; each was run by hand and passed. 396 of the app's
+  are new: mind maps 244, the library folder 152.
+- Twelve rules of the library folder were broken on purpose, one each:
+  ten were caught at once, and the tests of the other two (a round's own
+  writing starts no round; the watcher starts none while the folder is
+  out of reach) were made to notice.
+- On the dev build, against the fixture, by automation: `check-shell`
+  35, `check-editor` 27, `check-boards` 39, `check-transfer` 19,
+  `check-legacy` 20, `check-pdf` 32, `check-whiteboard` 41,
+  `check-mindmap` 63, `check-folder` 37.
+- **`check-input` 79, with the real mouse and keyboard.**
+- **Looked at**: a mind map as it opens, a title being typed, a note
+  open, every shape each in another look, a branch alone, the outline
+  and Find, dark and light (`look-mindmap.ps1`, twenty-four pictures and
+  four sheets of them);
+  and four of the Library Location window and of the line at the foot
+  of the sidebar, where looking put two things right (a row of buttons
+  and a path, each cut short at the window's edge).
+- What the checks found that the tests had not, all mended: the app
+  died opening its first map; a map read its own save back in over a
+  topic just made; a title being typed lost its caret when automation
+  gave it the keyboard; a held Tab or Enter made a topic at every
+  repeat; a map's PDF read a letter to a line.
+- Not done: see "Not verified" (nobody has made a mind map by hand; no
+  file saved by XMind itself; no real OneDrive folder, no second PC, no
+  Mac on the same folder; Choose Folder… has never opened the real
+  dialog; the installers were not run).
+
 **0.6.0 (2026-12-13): tables, PDFs kept whole, whiteboards, and Word,
 Excel and CSV files imported: the Mac's 0.6.0.** On the owner's word
-(quoted under Decisions). **The latest release is 0.6.0**:
+(quoted under Decisions). **The release before 0.8.0 was 0.6.0**:
 https://github.com/tacticalbadger/Heracles-Windows/releases/tag/v0.6.0,
 the tag `v0.6.0` at commit `4cd6d9a`, build 61, with an installer, a disc
 image and an update archive for each processor, `update-feed.json` and

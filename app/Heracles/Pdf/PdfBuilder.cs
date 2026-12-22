@@ -132,6 +132,50 @@ internal sealed unsafe class PdfBuilder : IDisposable
         }
     }
 
+    /// <summary>
+    /// A run of glyphs of a font as one piece of text that is not drawn: it
+    /// is there to be selected and found, under the outlines of the same
+    /// letters, which are what is seen. One piece and not a piece a glyph,
+    /// because a reader works out which way a page's text runs from where
+    /// its pieces of one glyph lie, and on a page of short titles far apart
+    /// (a mind map) takes them to run downwards, a letter to a line.
+    /// False when it could not be written so, and nothing was.
+    /// </summary>
+    public bool HiddenText(byte[] fontFile, string fontKey, IReadOnlyList<ushort> glyphs, double x, double baseline, double size)
+    {
+        if (glyphs.Count == 0) return false;
+        lock (Pdfium.Gate)
+        {
+            if (page == 0) return false;
+            if (!fonts.TryGetValue(fontKey, out var font))
+            {
+                fixed (byte* data = fontFile) font = Pdfium.FPDFText_LoadFont(document, data, (uint)fontFile.Length, 2, 1);
+                fonts[fontKey] = font;
+            }
+            if (font == 0) return false;
+            var made = Pdfium.FPDFPageObj_CreateTextObj(document, font, (float)size);
+            if (made == 0) return false;
+            var codes = new uint[glyphs.Count];
+            for (var index = 0; index < codes.Length; index++) codes[index] = glyphs[index];
+            bool hidden;
+            fixed (uint* first = codes)
+            {
+                Pdfium.FPDFText_SetCharcodes(made, first, (nuint)codes.Length);
+            }
+            try { hidden = Pdfium.FPDFTextObj_SetTextRenderMode(made, 3) != 0; }
+            catch (EntryPointNotFoundException) { hidden = false; }
+            if (!hidden)
+            {
+                // Drawn, it would be seen twice.
+                Pdfium.FPDFPageObj_Destroy(made);
+                return false;
+            }
+            Pdfium.FPDFPageObj_Transform(made, 1, 0, 0, 1, x, pageHeight - baseline);
+            Insert(made);
+            return true;
+        }
+    }
+
     /// <summary>A shape: an outline as a geometry, filled, stroked, or both.</summary>
     public void Shape(Geometry geometry, Color? fill, Color? stroke, double strokeWidth = 1)
     {

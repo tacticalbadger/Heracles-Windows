@@ -59,6 +59,7 @@ internal sealed class WhiteboardCoordinator : IWhiteboardHost, IDisposable
     private readonly AppModel model;
     private readonly Action<Action, TimeSpan> later;
     private readonly IDisposable registration;
+    private readonly IDisposable arrivals;
     private readonly EditorCoordinator services;
     private readonly CardEditorHost cards;
     private (string NoteId, bool Editable, long Revision)? shown;
@@ -104,6 +105,9 @@ internal sealed class WhiteboardCoordinator : IWhiteboardHost, IDisposable
         services = new EditorCoordinator(model, later);
         cards = new CardEditorHost(services) { NoteId = () => shown?.NoteId };
         registration = model.RegisterSaver(Save);
+        // A picture on a card whose file had not come from the library
+        // folder yet is asked for again when one comes, as on a page.
+        arrivals = model.WhenFilesArrive(Board.LookAgainForMissingPictures);
         model.Whiteboards.Add(this);
     }
 
@@ -166,6 +170,7 @@ internal sealed class WhiteboardCoordinator : IWhiteboardHost, IDisposable
         Board.EndEditingIfNeeded();
         Save();
         registration.Dispose();
+        arrivals.Dispose();
         model.Whiteboards.Remove(this);
         services.Dispose();
     }
@@ -181,16 +186,17 @@ internal sealed class WhiteboardCoordinator : IWhiteboardHost, IDisposable
         saveNumber++;
         if (!isDirty || shown is not { } current) return;
         isDirty = false;
-        if (!model.SaveDocument(current.NoteId, Board.Json, CoordinatorId))
+        // As a page's editor saves: from the revision the board was made
+        // from, so that a version from the library folder stored since is
+        // kept beside the note first.
+        if (model.SaveDocument(current.NoteId, Board.Json, CoordinatorId, current.Revision) is not { } saved)
         {
-            // It is still unsaved, and the next change or the next ask tries again.
+            // It is still unsaved, and the next change or the next ask
+            // tries again, still from the revision it was made from.
             isDirty = true;
             return;
         }
-        if (model.DocumentChangeFor(current.NoteId) is { } saved && shown is { } now && now.NoteId == current.NoteId)
-        {
-            shown = now with { Revision = saved.Revision };
-        }
+        if (shown is { } now && now.NoteId == current.NoteId) shown = now with { Revision = saved.Revision };
     }
 
     /// <summary>True while the board holds a change that is not saved yet.</summary>

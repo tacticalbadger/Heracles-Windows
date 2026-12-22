@@ -149,6 +149,55 @@ Invoke-UiMenu 'File' "Export as Markdown$Ellipsis"
 Complete-FileDialog 'Export as Markdown' '1001' 'Save' $table
 Test-Ui 'export: a table is written as a Markdown table' { (Test-Path $table) -and ((Get-Content $table -Raw) -match '\|\s*Morning\s*\|\s*12\.50\s*\|') }
 
+# --- 5. Mind maps from other programs: OPML, FreeMind and XMind ---
+[System.IO.File]::WriteAllText((Join-Path $Files 'Voyage.opml'),
+    '<?xml version="1.0" encoding="UTF-8"?><opml version="2.0"><head><title>Voyage</title></head><body><outline text="North"><outline text="Lakes"/></outline><outline text="South"/></body></opml>', $ascii)
+[System.IO.File]::WriteAllText((Join-Path $Files 'Crossing.mm'),
+    '<map version="1.0.1"><node TEXT="Crossing"><node TEXT="Morning"><node TEXT="Cabin"/></node><node TEXT="Evening"/></node></map>', $ascii)
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$sheets = '[{"id":"s1","class":"sheet","title":"First sheet","rootTopic":{"id":"r1","class":"topic","title":"Alpha","children":{"attached":[{"id":"c1","title":"One"},{"id":"c2","title":"Two"}]}}},' +
+    '{"id":"s2","class":"sheet","title":"Second sheet","rootTopic":{"id":"r2","class":"topic","title":"Beta","children":{"attached":[{"id":"c3","title":"Three"}]}}}]'
+$zip = [System.IO.Compression.ZipFile]::Open((Join-Path $Files 'Sheets.xmind'), [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    $writer = New-Object System.IO.StreamWriter ($zip.CreateEntry('content.json').Open()), (New-Object System.Text.UTF8Encoding $false)
+    $writer.Write($sheets)
+    $writer.Dispose()
+}
+finally { $zip.Dispose() }
+
+function Get-MapTopics { @(Get-UiIds -Prefix 'MapTopic:' | Select-Object -Unique | ForEach-Object { Get-UiName $_ }) }
+Select-Ui "note:$trip"
+Invoke-UiMenu 'File' "Import$Ellipsis"
+Complete-FileDialog 'Import' '1148' 'Open' (Join-Path $Files 'Voyage.opml')
+$voyage = (Get-UiId -Name 'Voyage' -Prefix 'note:' -Within 'Sidebar') -replace '^note:', ''
+Test-Ui 'import: an OPML file is a mind map in the sidebar, and is shown' { $voyage -and (Find-Ui -Id "Tab:${pane}:$voyage") -and (Find-UiShown -Id "MindMap:$pane") }
+Test-Ui 'import: its outline is the map''s topics' {
+    $names = Get-MapTopics
+    @('North', 'Lakes', 'South' | Where-Object { $names -contains $_ }).Count -eq 3 -and (Get-UiStatus "MindMap:$pane") -match '^4 topics, '
+}
+Select-Ui "note:$trip"
+Invoke-UiMenu 'File' "Import$Ellipsis"
+Complete-FileDialog 'Import' '1148' 'Open' (Join-Path $Files 'Crossing.mm')
+$crossing = (Get-UiId -Name 'Crossing' -Prefix 'note:' -Within 'Sidebar') -replace '^note:', ''
+Test-Ui 'import: a FreeMind file is a mind map too' {
+    $crossing -and (Find-Ui -Id "Tab:${pane}:$crossing") -and (Get-UiStatus "MindMap:$pane") -match '^4 topics, ' -and ((Get-MapTopics) -contains 'Cabin')
+}
+Select-Ui "note:$trip"
+Invoke-UiMenu 'File' "Import$Ellipsis"
+Complete-FileDialog 'Import' '1148' 'Open' (Join-Path $Files 'Sheets.xmind')
+$first = (Get-UiId -Name 'First sheet' -Prefix 'note:' -Within 'Sidebar') -replace '^note:', ''
+$second = (Get-UiId -Name 'Second sheet' -Prefix 'note:' -Within 'Sidebar') -replace '^note:', ''
+Test-Ui 'import: an XMind file of two sheets is a section holding a map for each' {
+    (Get-UiId -Name 'Sheets' -Prefix 'note:' -Within 'Sidebar') -and $first -and $second
+}
+if ($second) { Select-Ui "note:$second" }
+Test-Ui 'import: and each sheet''s topics are its map''s' { (Get-UiStatus "MindMap:$pane") -match '^2 topics, ' -and ((Get-MapTopics) -contains 'Three') }
+$outline = Join-Path $out 'Second sheet.opml'
+Invoke-UiMenu 'File' "Export Mind Map as OPML$Ellipsis"
+Complete-FileDialog 'Export Mind Map as OPML' '1001' 'Save' $outline
+Test-Ui 'export: a map goes out as OPML again' { (Test-Path $outline) -and ((Get-Content $outline -Raw) -match 'Three') }
+
 Test-Ui 'the log holds no unhandled exception' { -not ((Get-Content $LogFile -ErrorAction SilentlyContinue) -match 'unhandled exception') }
 Test-Ui 'the log shows nothing going wrong' { -not ((Get-Content $LogFile -ErrorAction SilentlyContinue) -match 'error shown') }
 Exit-App

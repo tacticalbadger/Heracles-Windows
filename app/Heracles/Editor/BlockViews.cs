@@ -845,7 +845,20 @@ internal sealed class ImageBlockView(Block block, BlockEditorController editor) 
         image = null;
         InvalidateMeasure();
         InvalidateVisual();
-        if (source is not { } wanted) return;
+        if (source is { } wanted) Load(wanted);
+    }
+
+    /// <summary>
+    /// Ask again for a picture that was not found, as when its file has
+    /// since come from the library folder.
+    /// </summary>
+    public void LookAgainIfMissing()
+    {
+        if (image is null && source is { } wanted) Load(wanted);
+    }
+
+    private void Load(string wanted)
+    {
         Editor.LoadImage(wanted, loaded =>
         {
             // The answer may come late, when the block shows another picture.

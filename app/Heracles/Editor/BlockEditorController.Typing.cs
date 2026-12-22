@@ -1077,7 +1077,7 @@ internal sealed partial class BlockEditorController
     }
 
     /// <summary>Take away the panel that <see cref="ShowPanel"/> put up.</summary>
-    private void ClosePanel()
+    internal void ClosePanel()
     {
         var close = closePanel;
         closePanel = null;

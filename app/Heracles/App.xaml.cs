@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using Heracles.Boards;
+using Heracles.LibraryFolder;
 using Heracles.Model;
 using Heracles.Updates;
 using Microsoft.Win32;
@@ -17,6 +18,8 @@ public partial class App : Application
     private bool exiting;
     // This run only installs an update: see InstallUpdate.
     private bool installing;
+    // This run is one of the folder check's copies: its windows do not come to the front.
+    private bool unseen;
 
     /// <summary>The library, once it is open. Every window reads from this one store.</summary>
     internal static Store? Store { get; private set; }
@@ -58,6 +61,22 @@ public partial class App : Application
             return;
         }
         Log.Info($"Heracles {VersionText}");
+
+        // The folder check (tools\e2e\check-folder.ps1) makes and deletes
+        // notes and quits the app. It is refused here, before anything is
+        // opened, unless it is on a library of its own inside the check's
+        // own folder: see FolderCheck.
+        if (e.Args.Contains(FolderCheck.Argument))
+        {
+            if (FolderCheck.Refusal(e.Args, Environment.GetEnvironmentVariable) is { } refusal)
+            {
+                Log.Error("folder-check: refused: " + refusal);
+                Shutdown(2);
+                return;
+            }
+            // Its windows show behind whatever is in front, and take no keyboard.
+            unseen = true;
+        }
 
         // One process per library: the change feed that keeps windows in step
         // lives inside the process.
@@ -123,6 +142,7 @@ public partial class App : Application
 
         RegisterWithWindows(Model);
         StartGitHub(Model);
+        StartLibraryFolder(Model, e.Args);
 
         var saved = WindowStates.Load(AppPaths.WindowsPath);
         if (saved.Count == 0) OpenWindow();
@@ -162,6 +182,95 @@ public partial class App : Application
         });
         // Back at the front, a board that is showing looks at GitHub again.
         Activated += (_, _) => model.GitHub.AppBecameActive();
+    }
+
+    /// <summary>
+    /// Whether this run keeps its library in a folder is decided here,
+    /// once: see <see cref="LibraryFolderPolicy"/>. A run on a library of
+    /// its own never reads the folder the person chose. The rounds'
+    /// object is there whether or not a folder is used, for File ▸ Library
+    /// Location… to choose one; its rounds start only with a folder. Launch
+    /// does not wait for a round.
+    /// </summary>
+    private void StartLibraryFolder(AppModel model, string[] args)
+    {
+        Func<string, string?> environment = Environment.GetEnvironmentVariable;
+        var trial = LibraryFolderPolicy.IsTrial(environment);
+        var setting = trial ? null : new LibraryFolderSetting(AppPaths.LibraryFolderPath);
+        // A trial run chooses only the folder it was given, and at launch
+        // chooses it, so that the design's table is applied to it.
+        var folder = LibraryFolderPolicy.Folder(environment, setting?.Folder);
+        // This PC's name and its id are read only once a folder is used or
+        // chosen, and never here on the thread that draws.
+        var sync = new LibraryFolderSync(
+            model, () => ThisPC.Device(environment), folder, setting, trial: trial,
+            post: action => Dispatcher.BeginInvoke(DispatcherPriority.Normal, action));
+        model.LibraryFolder = sync;
+        Log.Info(folder is null ? "folder: none" : trial ? "folder: a trial's own" : "folder: in use");
+        sync.Launch();
+
+        // A round at once when the app is left for another program or
+        // brought forward, and when the PC goes to sleep or wakes.
+        Activated += (_, _) => sync.Ask();
+        Deactivated += (_, _) => sync.Ask();
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
+        // Two copies of the app on one library folder, each driven by this:
+        // see tools\e2e\check-folder.ps1. OnStartup has already refused it
+        // anywhere but on a library of its own, inside the check's own
+        // folder. It begins once the windows are up.
+        if (args.Contains(FolderCheck.Argument))
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                _ = FolderCheck.Run(model, args, ExitApp, code =>
+                {
+                    exiting = true;
+                    Shutdown(code);
+                });
+            });
+        }
+    }
+
+    /// <summary>Windows says so on a thread of its own.</summary>
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode is not (PowerModes.Suspend or PowerModes.Resume)) return;
+        var woke = e.Mode == PowerModes.Resume;
+        Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+        {
+            if (Model?.LibraryFolder is not { } sync) return;
+            if (woke) sync.Woke();
+            sync.Ask();
+        });
+    }
+
+    /// <summary>
+    /// The library folder is given one last round as the app quits, after
+    /// the editors have handed over and before the database's log is
+    /// folded in, for at most ten seconds. If the folder takes longer the
+    /// app quits all the same: the working copy is whole, and the next
+    /// start carries on. The round comes back to this thread, so it is kept
+    /// turning.
+    /// </summary>
+    private void WaitForTheLibraryFolder()
+    {
+        if (Model?.LibraryFolder is not { Folder: not null } sync) return;
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var last = sync.LastRound();
+            // A little longer than the round's own limit, which is the one that counts.
+            while (!last.IsCompleted && waited.Elapsed < LibraryFolderSync.LastRoundLimit + TimeSpan.FromSeconds(2))
+            {
+                var frame = new DispatcherFrame();
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, () => frame.Continue = false);
+                Dispatcher.PushFrame(frame);
+                Thread.Sleep(15);
+            }
+            if (!last.IsCompletedSuccessfully || !last.Result) Log.Info("folder: quit before the last round was over");
+        }
+        catch (InvalidOperationException) { }
     }
 
     /// <summary>
@@ -255,6 +364,7 @@ public partial class App : Application
     {
         if (Model is null) return null;
         var window = new MainWindow(Model);
+        if (unseen) window.ShowActivated = false;
         if (saved is not null) window.Restore(saved);
         if (noteId is not null) window.Workspace?.Open(noteId);
 
@@ -346,7 +456,10 @@ public partial class App : Application
         // What the library is owed, in this order: see AppModel.PrepareToQuit.
         Model?.SaveEverything();
         WaitForGitHub();
+        WaitForTheLibraryFolder();
         Model?.PrepareToQuit();
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        Model?.LibraryFolder?.Dispose();
         Model?.Dispose();
         Store?.Dispose();
         instance?.Dispose();

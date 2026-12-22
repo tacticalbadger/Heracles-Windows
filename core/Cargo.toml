@@ -13,7 +13,9 @@ crate-type = ["lib", "staticlib", "cdylib"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+# `unbounded_depth` lets the XMind reader lift the nesting limit for the one
+# file it has already measured. Everything else is read with the limit.
+serde_json = { version = "1", features = ["preserve_order", "unbounded_depth"] }
 scraper = "0.29"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 ego-tree = "0.11"

@@ -23,6 +23,10 @@ pub enum CoreError {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Document(#[from] DocumentError),
+    /// A library file was good, and what it holds could not be stored
+    /// here. Nothing was changed.
+    #[error("the folder's library could not be joined: {0}")]
+    Join(String),
 }
 
 impl CoreError {

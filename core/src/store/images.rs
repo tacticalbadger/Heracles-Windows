@@ -79,7 +79,7 @@ pub(crate) fn percent_decode(text: &str) -> Vec<u8> {
 }
 
 impl Store {
-    fn image_file(&self, hash: &str) -> PathBuf {
+    pub(super) fn image_file(&self, hash: &str) -> PathBuf {
         // Two levels, so no single folder ends up with every image in it.
         self.data_dir.join(IMAGES_DIR).join(&hash[..2]).join(hash)
     }

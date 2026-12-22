@@ -17,7 +17,14 @@ namespace Heracles.Support;
 /// PC and not part of their notes, so they are beside the log too; a run on
 /// a test library keeps its own, as it does for updates.
 /// </param>
-internal sealed record AppLocations(string DataDirectory, string LogPath, bool IsTestLibrary, string UpdatesDirectory, string EmojiPath);
+/// <param name="LibraryFolderPath">
+/// The folder the person chose to keep the library in. The choice is this
+/// PC's and not the library's, so it is beside the log; a run on a test
+/// library reads none (see LibraryFolderPolicy), and the path it would have
+/// is inside that library's folder like the rest.
+/// </param>
+internal sealed record AppLocations(
+    string DataDirectory, string LogPath, bool IsTestLibrary, string UpdatesDirectory, string EmojiPath, string LibraryFolderPath);
 
 /// <summary>
 /// Where the app keeps its files. The library folder is the one the original
@@ -44,7 +51,8 @@ internal static class AppPaths
             Override(LogPathVariable) ?? Path.Combine(localAppData, "Heracles", "heracles.log"),
             IsTestLibrary: trial is not null,
             UpdatesDirectory: trial is not null ? Path.Combine(trial, "updates") : Path.Combine(localAppData, "Heracles", "updates"),
-            EmojiPath: Path.Combine(trial ?? Path.Combine(localAppData, "Heracles"), "emoji.json"));
+            EmojiPath: Path.Combine(trial ?? Path.Combine(localAppData, "Heracles"), "emoji.json"),
+            LibraryFolderPath: Path.Combine(trial ?? Path.Combine(localAppData, "Heracles"), "library-folder.json"));
     }
 
     // Static fields are initialised in the order written: this one first, so
@@ -63,6 +71,8 @@ internal static class AppPaths
     public static string UpdatesDirectory => Current.UpdatesDirectory;
 
     public static string EmojiPath => Current.EmojiPath;
+
+    public static string LibraryFolderPath => Current.LibraryFolderPath;
 
     /// <summary>The windows that were open, kept beside the library they show.</summary>
     public static string WindowsPath => Path.Combine(DataDirectory, "windows.json");

@@ -58,7 +58,7 @@ impl Store {
         self.data_dir.join(FILES_DIR).join(&hash[..2]).join(hash)
     }
 
-    fn incoming_dir(&self) -> PathBuf {
+    pub(super) fn incoming_dir(&self) -> PathBuf {
         self.data_dir.join(FILES_DIR).join(INCOMING_DIR)
     }
 
@@ -193,6 +193,13 @@ impl Store {
         )?;
         for hash in unshown {
             connection.execute("DELETE FROM files WHERE hash = ?1", [&hash])?;
+            // A library kept in a folder lets go of the folder's copy too,
+            // at its next carry.
+            connection.execute(
+                "INSERT OR IGNORE INTO folder_let_go (hash)
+                 SELECT ?1 WHERE EXISTS (SELECT 1 FROM folder_meta WHERE key = 'library')",
+                [&hash],
+            )?;
             changes.unlink(self.file_path(&hash));
         }
         Ok(())

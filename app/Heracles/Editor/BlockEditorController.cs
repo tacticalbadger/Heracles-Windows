@@ -339,6 +339,13 @@ internal sealed partial class BlockEditorController
 
     public void ScrollToTop() => scrollView.ScrollToTop();
 
+    /// <summary>
+    /// Ask again for each picture the note shows as missing, as when files
+    /// have come from the library folder. Nothing else is touched: the
+    /// caret and the steps to undo stay as they are.
+    /// </summary>
+    public void LookAgainForMissingPictures() => Page.LookAgainForMissingPictures();
+
     // Pictures
 
     internal void LoadImage(string source, Action<ImageSource?> completion)

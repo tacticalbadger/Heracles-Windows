@@ -175,11 +175,17 @@ internal sealed partial class WhiteboardController
     /// <summary>The colour of the next sticky note.</summary>
     public BoardColor StickyColor { get; set; } = BoardColor.Yellow;
 
+    /// <summary>
+    /// What is in view: a place on the board and a zoom. The arithmetic is
+    /// the one a mind map is seen through too.
+    /// </summary>
+    internal CanvasViewport Viewport { get; }
+
     /// <summary>How far it is zoomed: 1 is true size.</summary>
-    public double Zoom { get; private set; } = 1;
+    public double Zoom => Viewport.Zoom;
 
     /// <summary>The place on the board at the top left of what is in view.</summary>
-    public Point Origin { get; private set; }
+    public Point Origin => Viewport.Origin;
 
     public BoardLayout Layout { get; private set; } = new();
 
@@ -228,34 +234,23 @@ internal sealed partial class WhiteboardController
     /// <summary>Something the bar and the menus show has changed: the tool, the zoom, what can be done.</summary>
     public event Action? Changed;
 
-    /// <summary>
-    /// Where the board is still to be put in view, once its pane has a
-    /// size: a board is given its document before that.
-    /// </summary>
-    private enum Placing
-    {
-        Done,
-
-        /// <summary>A board just loaded: a new one with its origin in the middle, an old one fitted to the pane.</summary>
-        Fresh,
-
-        /// <summary>Back where the reader was.</summary>
-        Back,
-    }
-
-    private Placing placing = Placing.Done;
-    private BoardPlace placeBack;
-
-    public const double LeastZoom = 0.1;
-    public const double MostZoom = 4;
-    public const double ZoomStep = 1.25;
+    public const double LeastZoom = CanvasViewport.LeastZoom;
+    public const double MostZoom = CanvasViewport.MostZoom;
+    public const double ZoomStep = CanvasViewport.ZoomStep;
 
     /// <summary>Room left round the board when it is fitted to the pane.</summary>
-    public const double FitMargin = 40;
+    public const double FitMargin = CanvasViewport.FitMargin;
 
     public WhiteboardController(Func<string>? ids = null)
     {
         NewId = ids ?? (() => Guid.NewGuid().ToString().ToLowerInvariant());
+        // Before the surface, which shows the board through it at once.
+        Viewport = new CanvasViewport
+        {
+            PaneSize = () => Surface?.RenderSize ?? default,
+            ContentBounds = () => Document.Bounds(Layout),
+            Moved = Moved,
+        };
         Surface = new BoardSurface(this);
     }
 
@@ -274,8 +269,7 @@ internal sealed partial class WhiteboardController
         history.Clear();
         Selection = Selection.Where(id => loaded.Item(id) is not null).ToImmutableHashSet();
         SyncViews();
-        placing = Placing.Fresh;
-        PlaceIfPossible();
+        Viewport.PlaceFresh();
         Changed?.Invoke();
         return true;
     }
@@ -480,6 +474,15 @@ internal sealed partial class WhiteboardController
         }
     }
 
+    /// <summary>
+    /// Ask again for each picture a card shows as missing, as when files
+    /// have come from the library folder. The board is not read again.
+    /// </summary>
+    public void LookAgainForMissingPictures()
+    {
+        foreach (var card in views.Values.OfType<WhiteboardCardView>().ToList()) card.Editor.LookAgainForMissingPictures();
+    }
+
     /// <summary>Ask the app again what each link's note is called.</summary>
     public void RefreshLinks()
     {
@@ -535,18 +538,8 @@ internal sealed partial class WhiteboardController
 
     // What is in view
 
-    /// <summary>The size of what the pane shows, as the screen measures it.</summary>
-    private Size Screen
-    {
-        get
-        {
-            var size = Surface.RenderSize;
-            return size.Width > 1 && size.Height > 1 ? size : new Size(800, 600);
-        }
-    }
-
     /// <summary>What can be seen of the board, in the board's own measure.</summary>
-    public Rect VisibleBoard => new(Origin, new Size(Screen.Width / Zoom, Screen.Height / Zoom));
+    public Rect VisibleBoard => Viewport.Visible;
 
     private void Moved()
     {
@@ -555,29 +548,15 @@ internal sealed partial class WhiteboardController
     }
 
     /// <summary>Move what is in view by this much of the board.</summary>
-    public void Pan(Vector by)
-    {
-        Origin += by;
-        Moved();
-    }
+    public void Pan(Vector by) => Viewport.Pan(by);
 
     /// <summary>Put a point of the board in the middle of the pane.</summary>
-    public void Center(Point on)
-    {
-        var visible = VisibleBoard;
-        Origin = new Point(on.X - visible.Width / 2, on.Y - visible.Height / 2);
-        Moved();
-    }
+    public void Center(Point on) => Viewport.Center(on);
 
     /// <summary>Where the reader is.</summary>
     public BoardPlace Place => new(Origin, Zoom);
 
-    public void Restore(BoardPlace place)
-    {
-        placing = Placing.Back;
-        placeBack = place;
-        PlaceIfPossible();
-    }
+    public void Restore(BoardPlace place) => Viewport.Restore(new CanvasPlace(place.Origin, place.Zoom));
 
     /// <summary>
     /// Put the board in view, if that is still to be done and can be: a
@@ -586,76 +565,30 @@ internal sealed partial class WhiteboardController
     /// where the reader was. Not before the pane has a size, which comes
     /// after the board has its document. Once.
     /// </summary>
-    internal void PlaceIfPossible()
-    {
-        if (Surface.RenderSize.Width <= 1 || Surface.RenderSize.Height <= 1) return;
-        var wanted = placing;
-        placing = Placing.Done;
-        switch (wanted)
-        {
-            case Placing.Fresh:
-                if (Document.Bounds(Layout) is null)
-                {
-                    Zoom = 1;
-                    Center(default);
-                }
-                else
-                {
-                    ZoomToFit();
-                }
-                break;
-            case Placing.Back:
-                Zoom = Math.Clamp(placeBack.Zoom, LeastZoom, MostZoom);
-                Origin = placeBack.Origin;
-                Moved();
-                break;
-        }
-    }
+    internal void PlaceIfPossible() => Viewport.PlaceIfPossible();
 
     // Zoom
 
-    public void ZoomIn() => ZoomTo(Zoom * ZoomStep, null);
+    public void ZoomIn() => Viewport.ZoomIn();
 
-    public void ZoomOut() => ZoomTo(Zoom / ZoomStep, null);
+    public void ZoomOut() => Viewport.ZoomOut();
 
-    public void ActualSize() => ZoomTo(1, null);
+    public void ActualSize() => Viewport.ActualSize();
 
     /// <summary>
     /// Zoom, keeping a point of the board where it is on the screen: the
     /// middle of what is in view, when none is given.
     /// </summary>
-    public void ZoomTo(double scale, Point? around)
-    {
-        scale = Math.Clamp(scale, LeastZoom, MostZoom);
-        var visible = VisibleBoard;
-        var anchor = around ?? new Point(visible.X + visible.Width / 2, visible.Y + visible.Height / 2);
-        // The anchor is as far from the corner of the screen as it was.
-        var share = Zoom / scale;
-        Origin = new Point(anchor.X - (anchor.X - Origin.X) * share, anchor.Y - (anchor.Y - Origin.Y) * share);
-        Zoom = scale;
-        Moved();
-    }
+    public void ZoomTo(double scale, Point? around) => Viewport.ZoomTo(scale, around);
 
     /// <summary>The wheel with Ctrl held: closer or further, about the place under the pointer.</summary>
-    public void ScrollZoom(double amount, Point at) => ZoomTo(Zoom * (1 + amount), at);
+    public void ScrollZoom(double amount, Point at) => Viewport.ScrollZoom(amount, at);
 
     /// <summary>
     /// Show everything on the board, with a margin, and no closer than its
     /// true size.
     /// </summary>
-    public void ZoomToFit()
-    {
-        if (Document.Bounds(Layout) is not { } bounds)
-        {
-            Zoom = 1;
-            Center(default);
-            return;
-        }
-        var all = new Rect(bounds.X - FitMargin, bounds.Y - FitMargin, bounds.Width + FitMargin * 2, bounds.Height + FitMargin * 2);
-        var screen = Screen;
-        Zoom = Math.Clamp(Math.Min(Math.Min(screen.Width / all.Width, screen.Height / all.Height), 1), LeastZoom, MostZoom);
-        Center(new Point(all.X + all.Width / 2, all.Y + all.Height / 2));
-    }
+    public void ZoomToFit() => Viewport.ZoomToFit();
 
     // Focus
 

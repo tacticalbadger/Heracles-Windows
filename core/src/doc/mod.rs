@@ -11,6 +11,7 @@
 
 pub mod html;
 pub mod markdown;
+pub mod mindmap;
 pub mod table;
 
 use serde::{Deserialize, Serialize};

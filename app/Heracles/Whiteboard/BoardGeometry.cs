@@ -311,67 +311,10 @@ internal static class BoardSnap
 
 /// <summary>
 /// The steps of a board that can be undone: the board as it was before
-/// each. A board never changes, so one kept is only a name for it.
+/// each. A board never changes, so one kept is only a name for it. Kept
+/// as a mind map keeps its own.
 /// </summary>
-internal sealed class BoardHistory
-{
-    public const int Limit = 100;
-
-    private readonly List<BoardDocument> past = [];
-    private readonly List<BoardDocument> future = [];
-
-    public bool CanUndo => past.Count > 0;
-
-    public bool CanRedo => future.Count > 0;
-
-    /// <summary>
-    /// Keep the board as it is, before something is done to it. What had
-    /// been undone can no longer be redone.
-    /// </summary>
-    public void Record(BoardDocument before)
-    {
-        past.Add(before);
-        if (past.Count > Limit) past.RemoveRange(0, past.Count - Limit);
-        future.Clear();
-    }
-
-    /// <summary>Throw away the last step kept: nothing came of it.</summary>
-    public void ForgetLast()
-    {
-        if (past.Count > 0) past.RemoveAt(past.Count - 1);
-    }
-
-    /// <summary>The board as it was before the last step. Null with none to undo.</summary>
-    public BoardDocument? Undo(BoardDocument current)
-    {
-        if (past.Count == 0) return null;
-        var before = past[^1];
-        past.RemoveAt(past.Count - 1);
-        future.Add(current);
-        return before;
-    }
-
-    public BoardDocument? Redo(BoardDocument current)
-    {
-        if (future.Count == 0) return null;
-        var after = future[^1];
-        future.RemoveAt(future.Count - 1);
-        past.Add(current);
-        return after;
-    }
-
-    /// <summary>
-    /// Something was done that is no step of its own. What had been undone
-    /// can no longer be redone.
-    /// </summary>
-    public void ForgetRedo() => future.Clear();
-
-    public void Clear()
-    {
-        past.Clear();
-        future.Clear();
-    }
-}
+internal sealed class BoardHistory : History<BoardDocument>;
 
 /// <summary>
 /// A stroke of the pen: thinning the points a drag gives, and the line

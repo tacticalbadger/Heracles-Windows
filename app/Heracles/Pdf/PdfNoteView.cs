@@ -49,6 +49,21 @@ internal sealed class PdfNoteView : DockPanel
     /// <summary>There is no file to show, or it is not one that can be opened.</summary>
     public bool IsMissing { get; private set; }
 
+    /// <summary>
+    /// The note's file has not come from the library folder yet. It is
+    /// shown when a round brings it.
+    /// </summary>
+    public bool IsAwaited { get; private set; }
+
+    public const string MissingLine = "This PDF's file is missing from the library.";
+    public const string NotArrivedLine = "This PDF hasn't arrived from the folder yet.";
+
+    /// <summary>What the pane says in place of the pages when there are none to show.</summary>
+    public string MissingSays => IsAwaited ? NotArrivedLine : MissingLine;
+
+    /// <summary>Hears of files that come from the library folder, while one is waited for.</summary>
+    private IDisposable? arrivals;
+
     internal PdfPagesView Pages => pages;
 
     // For the tests, which type in the bar's fields and press its buttons.
@@ -227,6 +242,10 @@ internal sealed class PdfNoteView : DockPanel
         try { kept = model.Store.NoteFile(note.Id); }
         catch (UniffiException) { kept = null; }
         path = kept?.Path;
+        // With a library folder in use, a file that is not here yet is
+        // waited for, and shown when a round brings it.
+        IsAwaited = path is null && model.LibraryFolder?.Folder is not null;
+        if (IsAwaited) arrivals ??= model.WhenFilesArrive(FilesArrived);
         // Nobody is told the place while the PDF is put up: it would be the
         // first page, written over the place that was kept.
         pages.OnPlace = _ => { };
@@ -239,6 +258,20 @@ internal sealed class PdfNoteView : DockPanel
             ShowPageNumber();
         };
         ShowPageNumber();
+    }
+
+    /// <summary>
+    /// Files came from the library folder: the one waited for may be among
+    /// them. It opens at its first page, and a page of its text is offered
+    /// once it has come.
+    /// </summary>
+    private void FilesArrived()
+    {
+        if (!IsAwaited) return;
+        NoteFile? kept;
+        try { kept = model.Store.NoteFile(note.Id); }
+        catch (UniffiException) { return; }
+        if (kept?.Path is not null) Show();
     }
 
     /// <summary>Open the file, with a password if one was typed, and show what came of it.</summary>
@@ -275,7 +308,7 @@ internal sealed class PdfNoteView : DockPanel
         if (IsMissing)
         {
             messageFrame.Id("PdfMissing");
-            message.Children.Add(new TextBlock { Text = "This PDF's file is missing from the library.", Opacity = 0.75, FontSize = 15 }.Id("PdfMissingText"));
+            message.Children.Add(new TextBlock { Text = MissingSays, Opacity = 0.75, FontSize = 15 }.Id("PdfMissingText").Named(MissingSays));
         }
         else if (IsLocked)
         {
@@ -327,6 +360,8 @@ internal sealed class PdfNoteView : DockPanel
     public void Close()
     {
         workspace.PdfFindRequested -= FindRequested;
+        arrivals?.Dispose();
+        arrivals = null;
         searching++;
         file?.Dispose();
         file = null;

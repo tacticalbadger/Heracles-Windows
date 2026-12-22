@@ -342,7 +342,7 @@ fn a_file_that_is_not_what_its_name_says_is_refused_with_a_reason() {
 fn the_extensions_the_core_reads() {
     assert_eq!(
         import_extensions(),
-        ["md", "markdown", "mdown", "mkd", "mkdn", "txt", "html", "htm", "docx", "xlsx", "xlsm", "csv", "tsv", "tab", "pdf"]
+        ["md", "markdown", "mdown", "mkd", "mkdn", "txt", "html", "htm", "docx", "xlsx", "xlsm", "csv", "tsv", "tab", "pdf", "opml", "mm", "xmind"]
     );
 }
 

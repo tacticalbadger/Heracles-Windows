@@ -5,6 +5,7 @@
 //! none of it is, and its changes reach subscribers only after it commits.
 
 mod files;
+mod folder;
 mod github;
 mod images;
 mod notes;
@@ -15,6 +16,10 @@ mod tasks;
 pub(crate) use files::PDF_MIME;
 pub(crate) use images::{image_hash, percent_decode};
 pub(crate) use tasks::string_list;
+
+pub use folder::{folder_inspect, folder_look, folder_put, folder_put_copying, folder_set_aside, folder_sweep};
+#[doc(hidden)]
+pub use folder::internals as folder_internals;
 
 use crate::changes::{Change, ChangeObserver};
 use crate::error::{CoreError, Result};
@@ -106,8 +111,20 @@ impl Store {
     /// touched in `Changes`. If it fails, nothing is stored and nothing is
     /// announced.
     pub(crate) fn write<T>(&self, work: impl FnOnce(&Transaction, &mut Changes) -> Result<T>) -> Result<T> {
+        self.write_holding(lock(&self.connection), work)
+    }
+
+    /// `write`, on the connection the caller has held since before it, so
+    /// that nothing comes between what the caller did and the write.
+    pub(crate) fn write_holding<T>(
+        &self,
+        connection: MutexGuard<'_, Connection>,
+        work: impl FnOnce(&Transaction, &mut Changes) -> Result<T>,
+    ) -> Result<T> {
         let value = {
-            let mut connection = lock(&self.connection);
+            // Let go at the end of this block, before the changes are
+            // delivered.
+            let mut connection = connection;
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let mut changes = Changes::default();
             let value = work(&tx, &mut changes)?;
@@ -182,6 +199,11 @@ impl Changes {
         if !self.boards.iter().any(|known| known == todo_list_id) {
             self.boards.push(todo_list_id.to_string());
         }
+    }
+
+    /// True if the write touched nothing a window shows.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.notes.is_empty() && self.deleted.is_empty() && self.documents.is_empty() && self.boards.is_empty()
     }
 
     fn into_batch(self) -> Vec<Change> {

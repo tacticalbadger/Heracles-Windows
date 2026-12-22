@@ -329,7 +329,7 @@ internal sealed class TaskDetailWindow : Window
 
         async System.Threading.Tasks.Task Send()
         {
-            if (!await model.GitHub.SetTitleAsync(task.Id, text) && shownTaskId == task.Id && !closing) title.Show(task.Title);
+            if (!await model.GitHub.SetTitleAsync(task.Id, text) && shownTaskId == task.Id && !closing) title.ShowStored(task.Title);
         }
     }
 
@@ -457,8 +457,8 @@ internal sealed class TaskDetailWindow : Window
             if (isAnotherTask)
             {
                 // A different task gets fresh fields, not the last one's drafts.
-                title.Show(task.Title);
-                location.Show(task.Location ?? "");
+                title.Begin(task.Title);
+                location.Begin(task.Location ?? "");
                 newLabel.Show("");
                 newSubtask.Show("");
                 newComment.Show("");

@@ -5,6 +5,7 @@
 //! and the text. None of it is copied from an answer GitHub gave.
 #![allow(dead_code)]
 
+pub mod folder;
 pub mod office;
 
 use heracles_core::{GithubAnswer, GithubColumn, GithubOutcome, GithubRequest, Note, Store, Task};

@@ -3,6 +3,7 @@
 use super::images::referenced_images;
 use super::tasks::{copy_board, seed_default_columns};
 use super::{Changes, Store, new_id, now, query_ids, query_optional};
+use crate::doc::mindmap::MindMap;
 use crate::doc::{Document, Node};
 use crate::error::{CoreError, Result};
 use crate::model::{NewNote, Note, NoteKind, StoredDocument};
@@ -11,12 +12,14 @@ use rusqlite::{Connection, Row, params};
 /// A note's kind as the app is told it. The GitHub board is stored as the
 /// to-do list it is underneath, and told apart by its row in `github_board`.
 /// A PDF is stored as a page, and told apart by its row in `note_files`,
-/// and a whiteboard by its row in `whiteboards`.
+/// a whiteboard by its row in `whiteboards`, and a mind map by its row in
+/// `mind_maps`.
 /// Read from the table `notes` under its own name.
 pub(super) const NOTE_KIND: &str = "CASE \
      WHEN EXISTS (SELECT 1 FROM github_board WHERE github_board.note_id = notes.id) THEN 'githubboard' \
      WHEN EXISTS (SELECT 1 FROM note_files WHERE note_files.note_id = notes.id) THEN 'pdf' \
      WHEN EXISTS (SELECT 1 FROM whiteboards WHERE whiteboards.note_id = notes.id) THEN 'whiteboard' \
+     WHEN EXISTS (SELECT 1 FROM mind_maps WHERE mind_maps.note_id = notes.id) THEN 'mindmap' \
      ELSE notes.kind END";
 
 /// What `note_from_row` reads, in its order.
@@ -32,7 +35,7 @@ const SUBTREE: &str = "WITH RECURSIVE subtree(id) AS (
     )";
 
 /// Siblings in manual order. Title and key break ties left by older data.
-const SIBLING_ORDER: &str = "ORDER BY position, title COLLATE NOCASE, key";
+pub(super) const SIBLING_ORDER: &str = "ORDER BY position, title COLLATE NOCASE, key";
 
 pub(crate) fn note_from_row(row: &Row<'_>) -> rusqlite::Result<Note> {
     Ok(Note {
@@ -217,6 +220,8 @@ impl Store {
                 (None, NoteKind::Page) => Some(Document::empty()),
                 // A board with nothing on it yet.
                 (None, NoteKind::Whiteboard) => Some(Document { root: Node::new("doc") }),
+                // A map of its centre alone, ready to be typed into.
+                (None, NoteKind::MindMap) => Some(MindMap::default().to_document()),
                 (None, _) => None,
             };
 
@@ -235,6 +240,9 @@ impl Store {
             )?;
             if kind == NoteKind::Whiteboard {
                 tx.execute("INSERT INTO whiteboards (note_id) VALUES (?1)", [&id])?;
+            }
+            if kind == NoteKind::MindMap {
+                tx.execute("INSERT INTO mind_maps (note_id) VALUES (?1)", [&id])?;
             }
             if let Some(document) = document {
                 self.write_document(tx, &id, document)?;
@@ -429,6 +437,11 @@ impl Store {
                 "INSERT INTO whiteboards (note_id) SELECT ?2 FROM whiteboards WHERE note_id = ?1",
                 params![id, copy_id],
             )?;
+            // And of a mind map.
+            tx.execute(
+                "INSERT INTO mind_maps (note_id) SELECT ?2 FROM mind_maps WHERE note_id = ?1",
+                params![id, copy_id],
+            )?;
             if note.kind == NoteKind::TodoList {
                 copy_board(tx, id, &copy_id)?;
             }
@@ -535,6 +548,36 @@ impl Store {
             let document = Document::from_json(content)?;
             let (stored, changed) = self.write_document(tx, note_id, document)?;
             if changed {
+                tx.execute("UPDATE notes SET updated_at = ?2 WHERE id = ?1", params![note_id, now()])?;
+                changes.document(note_id, stored.revision, origin);
+                changes.note(note_id);
+            }
+            Ok(stored)
+        })
+    }
+
+    /// Save a note's content, as `save_document` does, from an editor that
+    /// began from the document at revision `based_on`. If a version from
+    /// the folder has been stored since, it is first kept as a copy beside
+    /// the note, in the same write, and the copy is announced with the save.
+    pub fn save_document_from(
+        &self,
+        note_id: &str,
+        content: &str,
+        origin: Option<&str>,
+        based_on: i64,
+    ) -> Result<StoredDocument> {
+        self.write(|tx, changes| {
+            if require_note(tx, note_id)?.kind == NoteKind::Pdf {
+                return Err(CoreError::invalid("a PDF's text cannot be changed"));
+            }
+            let document = Document::from_json(content)?;
+            let kept = super::folder::saves::due(tx, note_id, based_on)?;
+            let (stored, changed) = self.write_document(tx, note_id, document)?;
+            if changed {
+                if let Some(kept) = kept {
+                    kept.keep(tx, changes)?;
+                }
                 tx.execute("UPDATE notes SET updated_at = ?2 WHERE id = ?1", params![note_id, now()])?;
                 changes.document(note_id, stored.revision, origin);
                 changes.note(note_id);

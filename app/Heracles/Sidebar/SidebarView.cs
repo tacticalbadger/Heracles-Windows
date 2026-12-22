@@ -23,6 +23,17 @@ internal sealed class SidebarView : DockPanel
     /// <summary>At the foot: what is coming in, while a PDF is read off to the side. A long one takes a while.</summary>
     private readonly TextBlock importing = Ui.Line("", 0.7);
     private readonly DockPanel importingRow = new() { Margin = new Thickness(12, 6, 12, 6), Visibility = Visibility.Collapsed };
+
+    /// <summary>
+    /// At the very foot, only when something is wrong with the library's
+    /// folder: one quiet line. A click opens Library Location, which says
+    /// more.
+    /// </summary>
+    private readonly TextBlock folderLine = new() { FontSize = 11, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, MaxHeight = 32, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly Button folderRow;
+
+    /// <summary>Opens the window of File ▸ Library Location…. The window this sidebar is in says how.</summary>
+    public Action ShowLibraryLocation { get; set; } = () => { };
     private readonly HashSet<string> collapsed = [];
     private readonly Dictionary<string, ListBoxItem> items = [];
     private IReadOnlyList<SidebarRow>? shownRows;
@@ -43,6 +54,7 @@ internal sealed class SidebarView : DockPanel
         newMenu.Items.Add(Ui.Item("Section", () => workspace.CreateNote(NoteKind.Section)));
         newMenu.Items.Add(Ui.Item("To-Do List", () => workspace.CreateNote(NoteKind.TodoList)));
         newMenu.Items.Add(Ui.Item("Whiteboard", () => workspace.CreateNote(NoteKind.Whiteboard)));
+        newMenu.Items.Add(Ui.Item("Mind Map", () => workspace.CreateNote(NoteKind.MindMap)));
         newMenu.Items.Add(Ui.Item("GitHub Issues", workspace.OpenGitHubBoard));
         newMenu.Items.Add(new Separator());
         newMenu.Items.Add(Ui.Item("Notebook", () => workspace.CreateNote(NoteKind.Notebook)));
@@ -76,6 +88,23 @@ internal sealed class SidebarView : DockPanel
         importingRow.Children.Add(busy);
         importingRow.Children.Add(importing);
         importingRow.Id("SidebarImporting");
+        // The folder's line is under what is coming in: the last thing in the sidebar.
+        var warning = Ui.Glyph(((char)0xE7BA).ToString(), 12);
+        warning.Opacity = 0.7;
+        warning.VerticalAlignment = VerticalAlignment.Top;
+        warning.Margin = new Thickness(0, 2, 6, 0);
+        var folderWords = new DockPanel();
+        SetDock(warning, Dock.Left);
+        folderWords.Children.Add(warning);
+        folderWords.Children.Add(folderLine);
+        folderRow = Ui.QuietButton(folderWords, () => ShowLibraryLocation()).Id("SidebarFolder");
+        folderRow.HorizontalContentAlignment = HorizontalAlignment.Left;
+        folderRow.HorizontalAlignment = HorizontalAlignment.Stretch;
+        folderRow.Margin = new Thickness(8, 2, 8, 6);
+        folderRow.Visibility = Visibility.Collapsed;
+        System.Windows.Automation.AutomationProperties.SetHelpText(folderRow, "Opens Library Location");
+        SetDock(folderRow, Dock.Bottom);
+        Children.Add(folderRow);
         SetDock(importingRow, Dock.Bottom);
         Children.Add(importingRow);
 
@@ -100,6 +129,21 @@ internal sealed class SidebarView : DockPanel
     public bool IsSearching => !string.IsNullOrWhiteSpace(search.Text);
 
     /// <summary>
+    /// Show what the library's folder has to say, or nothing when all is
+    /// well. Called whenever the folder's state changes, and with the rest.
+    /// </summary>
+    public void ShowFolderLine()
+    {
+        var attention = model.LibraryFolder?.Attention;
+        folderRow.Visibility = attention is null ? Visibility.Collapsed : Visibility.Visible;
+        if (attention is null) return;
+        folderLine.Text = attention;
+        // The whole line, which two lines may cut short.
+        folderRow.ToolTip = attention;
+        System.Windows.Automation.AutomationProperties.SetName(folderRow, attention);
+    }
+
+    /// <summary>
     /// Show the model as it is now. Called whenever the library or this
     /// window's panes change, which while someone types is every time their
     /// note is saved. The rows are only drawn again when they would come out
@@ -115,6 +159,7 @@ internal sealed class SidebarView : DockPanel
             importing.Text = label;
             System.Windows.Automation.AutomationProperties.SetName(importingRow, label);
         }
+        ShowFolderLine();
         refreshing = true;
         try
         {
@@ -501,7 +546,13 @@ internal sealed class SidebarView : DockPanel
 
     private void Rename(Note note)
     {
-        if (Prompts.Ask(Window.GetWindow(this), "Rename", note.Title, "Rename") is { } title) model.Rename(note.Id, title);
+        // With the title as the dialog opened with it, nothing is written:
+        // the note may have been renamed elsewhere meanwhile.
+        var field = new FieldText(note.Title);
+        field.Focus();
+        if (Prompts.Ask(Window.GetWindow(this), "Rename", note.Title, "Rename") is not { } title) return;
+        field.Type(title);
+        if (field.Blur() is { } typed) model.Rename(note.Id, typed);
     }
 
     private ContextMenu NotebookMenu(Note notebook)
@@ -511,6 +562,7 @@ internal sealed class SidebarView : DockPanel
         menu.Items.Add(Ui.Item("New Section", () => Create(NoteKind.Section, notebook)));
         menu.Items.Add(Ui.Item("New To-Do List", () => Create(NoteKind.TodoList, notebook)));
         menu.Items.Add(Ui.Item("New Whiteboard", () => Create(NoteKind.Whiteboard, notebook)));
+        menu.Items.Add(Ui.Item("New Mind Map", () => Create(NoteKind.MindMap, notebook)));
         menu.Items.Add(new Separator());
         menu.Items.Add(Ui.Item("Rename…", () => Rename(notebook)));
         menu.Items.Add(Ui.Item("Delete Notebook", () => model.Delete(notebook.Id)));
@@ -528,12 +580,13 @@ internal sealed class SidebarView : DockPanel
             menu.Items.Add(Ui.Item("Empty Trash", () => model.EmptyTrash()));
             return menu;
         }
-        // A to-do list, the GitHub board, a PDF and a whiteboard hold no notes.
+        // A to-do list, the GitHub board, a PDF, a whiteboard and a mind map hold no notes.
         if (note.Kind.HoldsNotes())
         {
             menu.Items.Add(Ui.Item("New Page Inside", () => Create(NoteKind.Page, note)));
             menu.Items.Add(Ui.Item("New To-Do List Inside", () => Create(NoteKind.TodoList, note)));
             menu.Items.Add(Ui.Item("New Whiteboard Inside", () => Create(NoteKind.Whiteboard, note)));
+            menu.Items.Add(Ui.Item("New Mind Map Inside", () => Create(NoteKind.MindMap, note)));
             menu.Items.Add(new Separator());
         }
         menu.Items.Add(Ui.Item("Rename…", () => Rename(note)));

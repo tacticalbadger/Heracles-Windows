@@ -2,7 +2,7 @@
 
 <img src="app/Heracles/Icon/Heracles.png" width="128" alt="The Heracles app icon: a notebook page with a heading, a checklist and lines of text">
 
-A local-first, hierarchical notebook: pages in notebooks, a block editor with tables, whiteboards, PDFs kept whole, split panes and kanban boards. Everything is stored on your PC, in one SQLite database and two folders of files beside it.
+A local-first, hierarchical notebook: pages in notebooks, a block editor with tables, whiteboards, mind maps, PDFs kept whole, split panes and kanban boards. Everything is stored on your PC, in one SQLite database and two folders of files beside it, and from 0.8.0 it can also be kept in a folder that other computers share.
 
 This repository is the Windows app. It is a native app, written in C# (WPF) over the same Rust core as the [Mac app](https://github.com/tacticalbadger/Heracles), and it does what the Mac app does.
 
@@ -16,7 +16,7 @@ The native app is a preview. Builds are published on the [releases page](https:/
 - **From 0.3.0 on it updates itself.** It looks for a new version once a day and from **Help ▸ Check for Updates…**, shows what changed, and installs it when you agree. Installing restarts the app, after your notes are saved. **Check for Updates Automatically** turns the daily look off. An update is installed only if it carries the developer's signature. The app replaces its own folder, so the folder has to be somewhere it can change: run from the disc, it says that it cannot.
 - Version 0.2.1 and earlier cannot update themselves. Put a current version in by hand once, and later ones arrive in the app.
 - **A version number is the Mac app's**, from 0.5.4 on: this app at 0.5.4 does what the Mac app does at 0.5.4. Before that the Windows app had numbers of its own, 0.2.0 to 0.3.3, and 0.5.4 is the version after 0.3.3.
-- **Nobody has used it day to day yet.** It passes its automated tests and its scripted checks of the real window, one of which uses a real mouse and keyboard for a minute. That is not a person using it. What has been checked and what has not is written down, plainly, in [`CLAUDE.md`](./CLAUDE.md#not-verified).
+- **Nobody has used it day to day yet.** It passes its automated tests and its scripted checks of the real window, one of which uses a real mouse and keyboard for some minutes. That is not a person using it. What has been checked and what has not is written down, plainly, in [`CLAUDE.md`](./CLAUDE.md#not-verified).
 - If the original Heracles app (version 0.1) left a library on your PC, it is copied into the new database the first time the app starts. See [Data storage](#data-storage).
 
 ## Features
@@ -29,13 +29,15 @@ The native app is a preview. Builds are published on the [releases page](https:/
 - **Tables.** A note can hold a table: type `/table`, or choose **Format ▸ Table ▸ Insert Table**. A cell holds text with every mark, links and line breaks. Tab and Shift+Tab go from cell to cell, a column's edge is dragged to size it, and **Format ▸ Table** (or a right-click in a cell) inserts, moves and deletes rows and columns, sets a header row or column, aligns a column and turns the table back into text. A table wider than the page scrolls sideways. New in 0.6.0.
 - **Whiteboards.** A whiteboard is a note that is a canvas with no edge, to pan and zoom. On it go cards, which hold real note content typed with the same editor (a sticky note is a card with a colour), links to notes dragged from the sidebar, rectangles, ellipses and diamonds, arrows that stay joined to what they are drawn between, and strokes of a pen. Things are selected, moved, sized, lined up, grouped, ordered, copied and pasted, with a hundred steps of undo, and a board is exported as a PDF, whose text is text, or as a PNG. New in 0.6.0.
 - **PDFs, kept whole.** An imported PDF is a note that shows the PDF's own pages, to scroll, zoom, select and copy from, with thumbnails, a page number to type in and a field that finds a word. The file is kept in the library as it came in and **File ▸ Export PDF…** gives it back, byte for byte. **Note ▸ Make a Page of Its Text** makes an ordinary page of its words. New in 0.6.0.
+- **Mind maps.** A mind map is a note that arranges itself: type a topic, press Tab for a child and Enter for the next one. A topic carries a checkbox, emoji markers, labels, one of nine colours, a link, a picture and a note typed with the same editor, all from one menu opened with `/`. Relationships are arrows with words on them, a boundary is a frame round siblings, and a summary a bracket over several. There are seven shapes (Mind Map, Tree to the Right and to the Left, Org Chart, List, Timeline, Fishbone) for the whole map or one branch, and five looks. The same map is shown as an outline, folded, searched (**Find in Mind Map…**) or narrowed to one branch, made into a page and made of one, and exported as a PDF, a picture, OPML or Markdown. New in 0.8.0.
+- **A library folder.** **File ▸ Library Location…** keeps the library in a folder you choose, in OneDrive or anywhere on the PC: one file, `library.heracles`, only ever replaced whole, and a file for each picture and PDF. Another computer with Heracles pointed at the same folder shows the same notes, with no sign-in: the service's own app carries the folder. Each PC keeps its working copy, so the app never waits on the folder. A page changed on two computers is kept twice, and a copy of the library is kept each day before anything is taken in. See [Data storage](#data-storage). New in 0.8.0.
 - **Blocks you can pick up.** Each block has a handle to drag it, make columns with it, duplicate it, turn it into another kind of block, or copy a link to it. Whole blocks can be selected, copied and moved together.
 - **Kanban boards.** A todo list is a board with your own columns, which you can rename and reorder. Cards carry notes, priority, a due date, a deadline, labels, a location, reminders, comments and subtasks nested to any depth.
 - **GitHub issues as a board.** Connect a GitHub account and the issues of the repositories you choose become cards on one board, in GitHub's own statuses. Moving a card sets the status on GitHub, and what a card has besides stays on your PC. See [GitHub](#github).
 - **Reminders** arrive as Windows notifications, whether or not the app is open. Clicking one opens its list.
-- **Search** across every note's title and text, the words in a PDF and the words on a whiteboard among them.
+- **Search** across every note's title and text, the words in a PDF, on a whiteboard and on a mind map among them.
 - **Quick Open** (Ctrl+K) to jump to a note by name.
-- **Import and export.** Import Markdown and HTML files, Word documents (`.docx`), Excel workbooks (`.xlsx`, `.xlsm`) and CSV and TSV files as pages, with their pictures and their tables, and PDFs as themselves, from **File ▸ Import…** or by dropping files on the sidebar where they should go. Export a note as Markdown with its pictures beside it.
+- **Import and export.** Import Markdown and HTML files, Word documents (`.docx`), Excel workbooks (`.xlsx`, `.xlsm`) and CSV and TSV files as pages, with their pictures and their tables, PDFs as themselves, and XMind, FreeMind and OPML files as mind maps (an XMind file of several sheets as a section holding a map for each), from **File ▸ Import…** or by dropping files on the sidebar where they should go. Export a note as Markdown with its pictures beside it.
 - **Links between notes.** `heracles://` links open a note, or scroll to one block of it.
 
 Not there yet, here or on the Mac: syntax colouring in code blocks, find within a note, selecting text across blocks, resizing an image, and export to HTML.
@@ -92,6 +94,10 @@ A build made from source has no settings for connecting and says so on the board
 | Ctrl+D, Ctrl+G, Ctrl+Shift+G, ], [, on a whiteboard | Duplicate what is selected, group, ungroup, bring to front, send to back |
 | Ctrl+=, Ctrl+-, Ctrl+0, Ctrl+9, on a whiteboard | Zoom in, zoom out, actual size, zoom to fit |
 | Space and a drag, the wheel, Ctrl and the wheel, on a whiteboard | Move the canvas, move it, zoom |
+| Tab, Enter, on a mind map | A child of the topic, and the next topic after it |
+| Ctrl+Enter or F2, /, Ctrl+/, on a mind map | Edit the title, the topic's menu, fold |
+| Ctrl+L, Ctrl+D, Alt+Up, Alt+Down, on a mind map | A relationship, duplicate, move the topic up or down |
+| Ctrl+Shift+O, Ctrl+F, on a mind map | The map as an outline, find a word in it |
 
 ## How it is built
 
@@ -138,11 +144,15 @@ tools\e2e\check-shell.ps1      # the window: sidebar, tabs, panes, search, Quick
 tools\e2e\check-editor.ps1     # writing in a note
 tools\e2e\check-boards.ps1     # a board and a task
 tools\e2e\check-transfer.ps1   # importing files and exporting a note
+tools\e2e\check-pdf.ps1        # a PDF: its pages, Find, a page of its text
+tools\e2e\check-whiteboard.ps1 # a whiteboard: its things, a card typed in, written out
+tools\e2e\check-mindmap.ps1    # a mind map: its topics, the bar, the menus, the outline, Find, written out four ways
+tools\e2e\check-folder.ps1     # two real copies of the app taking turns on one throwaway library folder
 tools\e2e\check-legacy.ps1     # the first start beside a library of the original app
 tools\e2e\check-disc.ps1       # a packaged disc image: opened as a drive, and the app started from it
 tools\e2e\check-installer.ps1  # a packaged installer run for real: installed, started, its folder replaced as an update does, removed again
 tools\e2e\check-update.ps1     # a whole update rehearsed on this PC with nothing real in it, and the updates that must be refused
-tools\e2e\check-input.ps1      # a minute of real typing, clicking and dragging: leave the mouse and keys alone while it runs
+tools\e2e\check-input.ps1      # some minutes of real typing, clicking and dragging: leave the mouse and keys alone while it runs
 ```
 
 `tools\publish.ps1` publishes the packages as a GitHub release, with the feed that installed copies read. Its header says what it checks first.
@@ -162,6 +172,8 @@ app/Heracles/        the Windows app (C#, WPF)
   Emoji/             the panel emoji are chosen from, and which of them this PC can draw
   Pdf/               a PDF in a pane: reading one, drawing its pages, finding words, and writing one
   Whiteboard/        a whiteboard: what is on it, the canvas, the tools, and writing it out
+  MindMap/           a mind map: what is on it, where everything goes in each shape, the canvas, and writing it out
+  LibraryFolder/     the library kept in a folder: which folder, the rounds that keep it in step, and its window
   Boards/            boards, tasks and reminders
   Updates/           updates over the air: the feed, its signature, fetching and installing
   Icon/              the app icon: its layers, shared with the Mac app, and its compiled forms
@@ -187,10 +199,12 @@ The app keeps everything in `%APPDATA%\Heracles\`:
 | `heracles.db` | Notes, documents, boards and the search index, in SQLite |
 | `images\` | Pictures, one file each, named by their content |
 | `files\` | Imported PDFs, one file each, named by their content |
-| `backups\` | The copy made of an earlier library before it was imported |
+| `backups\` | The copy made of an earlier library before it was imported, and with a library folder the copy kept each day before anything is taken in from it (the newest five) |
 | `windows.json` | The windows that were open, and their panes |
 
 Its log is `%LOCALAPPDATA%\Heracles\heracles.log`. Beside it, in `updates\`, is what the app remembers about updates and what it has downloaded of one, and in `emoji.json` the emoji you chose lately and your skin tone: they are yours on this PC, not part of your notes.
+
+With a library folder chosen (**File ▸ Library Location…**), that folder holds `library.heracles`, the whole library in one file that is only ever replaced whole, and `images\` and `files\` beside it. `%APPDATA%\Heracles\` stays as it is: it is this PC's working copy, which every window reads and writes, and a round every so often takes in what the folder has that this PC lacks and writes out what this PC has that the folder lacks. Which folder was chosen is kept in `library-folder.json` beside the log: it is this PC's choice, not part of the library. Stop using the folder and nothing is removed from either place.
 
 The original Heracles app (version 0.1) kept its library in the same folder, in `heracles.sqlite`. The first time the app starts and finds that file, it copies it into `backups\`, reads the copy, and brings the library into `heracles.db`. The old file is never changed.
 

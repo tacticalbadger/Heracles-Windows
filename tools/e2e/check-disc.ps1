@@ -163,6 +163,9 @@ try {
     $harbour = (Get-UiId -Name 'Harbour board' -Prefix 'note:' -Within 'Sidebar') -replace '^note:', ''
     if ($harbour) { Select-Ui "note:$harbour" }
     Test-Ui 'app: a whiteboard shows what is on it' { $harbour -and (Find-Ui -Id 'BoardThing:seed-card') -and (Find-Ui -Id 'BoardThing:seed-ink') }
+    $harbourMap = (Get-UiId -Name 'Harbour map' -Prefix 'note:' -Within 'Sidebar') -replace '^note:', ''
+    if ($harbourMap) { Select-Ui "note:$harbourMap" }
+    Test-Ui 'app: a mind map shows its topics' { $harbourMap -and (Find-Ui -Id 'MapTopic:seed-ferry') -and (Find-Ui -Id 'MapTopic:seed-picture') }
 
     Invoke-UiMenu 'File' 'Exit'
     $gone = Wait-Ui { @(Get-ProcessesUnder $drive).Count -eq 0 } 10000

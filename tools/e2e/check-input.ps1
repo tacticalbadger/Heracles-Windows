@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Uses the built app for a minute with a REAL mouse and keyboard, and says
-    what passed.
+    Uses the built app for four minutes with a REAL mouse and keyboard, and
+    says what passed.
 
 .DESCRIPTION
         tools\e2e\check-input.ps1 [-Exe <path>]
@@ -30,9 +30,10 @@
     in a cell, typing, and Tab to the next cell and past the last.
 
     BEFORE RUNNING: leave the mouse and the keyboard alone until it has
-    finished (about two minutes). It brings the app to the front, and stops, with
+    finished (about four minutes). It brings the app to the front, and stops, with
     nothing typed or clicked, the moment another program has the keyboard.
-    It never copies or pastes: the clipboard is left as it was.
+    It never copies or pastes: the clipboard is left as it was. At the end
+    the pointer is put back where it was at the start.
 
     Exit code: the number of checks that failed.
 #>
@@ -50,6 +51,11 @@ $Fixture = Join-Path $Root 'build\e2e'
 $LogFile = Join-Path $Fixture 'heracles.log'
 $Ui = Join-Path $E2e 'ui.ps1'
 . (Join-Path $E2e 'ui-check.ps1')
+
+# Where the pointer is now, to put it back at the end. Left over the app's
+# window, it rests on whatever opens there in the next check that is run.
+Add-Type -AssemblyName System.Windows.Forms
+$pointerWas = [System.Windows.Forms.Cursor]::Position
 
 function Get-Fixture-Processes {
     @(Get-Process -Name 'Heracles' -ErrorAction SilentlyContinue | Where-Object {
@@ -470,8 +476,18 @@ $table = @(Get-UiIds -Prefix 'Table:' -Within "NoteText:$tablePane")[0]
 function Get-Cells { @(Get-UiIds -Prefix 'Block:' -Within $table | Select-Object -Unique) }
 $tent = Get-UiId -Name 'Tent' -Prefix 'Block:' -Within $table
 # The table is far down the page: the caret put in a cell brings it into view.
+# The click waits until the cell has stopped moving: half a second was
+# enough for the page to have scrolled, until a package run under emulation
+# took longer and the click landed where the cell had been.
 Set-UiFocus $tent
 Start-Sleep -Milliseconds 500
+$script:tentWas = ''
+$null = Wait-Ui {
+    $now = (Get-UiRect $tent) -join ','
+    $still = $now -and $now -eq $script:tentWas
+    $script:tentWas = $now
+    $still
+} 5000
 Send-Click $tent
 Send-Keys '{END}'
 Send-Text ' and pegs'
@@ -495,11 +511,70 @@ Send-Keys '{ENTER}'
 Send-Text 'and oil'
 Test-Ui 'table: Enter is a new line in the cell, not a new row' { @(Get-Cells).Count -eq 12 -and @(Get-UiTree -Within $table | Where-Object { $_ -match "value='Lantern and oil'" }).Count -eq 1 }
 
+# --- 9. A mind map under a real mouse and keyboard ---
+$mapRow = Get-UiId -Name 'Harbour map' -Prefix 'note:' -Within 'Sidebar'
+Send-Click $mapRow
+$mapPane = @(Get-Panes | Where-Object { Find-Ui -Id "MindMap:$_" })[0]
+$mapSurface = "MindMap:$mapPane"
+function Get-Topics { @(Get-UiIds -Prefix 'MapTopic:' -Within $mapSurface | Select-Object -Unique) }
+function Get-TopicNamed { param([string]$Title) Get-UiId -Name $Title -Prefix 'MapTopic:' -Within $mapSurface }
+Test-Ui 'mind map: a click on its row shows the map, and how far it is zoomed' { $mapPane -and @(Get-Topics).Count -eq 10 -and (Get-UiStatus 'MapZoom') -match '^\d+%$' }
+Send-Click 'MapTopic:seed-ferry'
+Test-Ui 'mind map: a click on a topic selects it' { (Get-UiStatus 'MapTopic:seed-ferry') -match 'selected' -and (Get-UiStatus $mapSurface) -match ', 1 selected, ' }
+Send-Keys '{TAB}'
+Send-Text 'Timetable'
+Test-Ui 'mind map: Tab makes a child, and what is typed is its title' { (Get-TopicNamed 'Timetable') -and (Get-UiStatus (Get-TopicNamed 'Timetable')) -match 'level 3.*typing' }
+Send-Keys '{ENTER}'
+Send-Text 'Tickets'
+Send-Keys '{ENTER}'
+Send-Keys '{ENTER}'
+Test-Ui 'mind map: Enter between titles makes a run of siblings, and Enter in an empty one ends it' {
+    (Get-TopicNamed 'Tickets') -and @(Get-Topics).Count -eq 12 -and (Get-UiStatus $mapSurface) -notmatch 'typing' -and
+    (Get-UiStatus (Get-TopicNamed 'Tickets')) -match 'selected'
+}
+Send-Keys '{DELETE}'
+Test-Ui 'mind map: Delete takes the selected topic away' { -not (Get-TopicNamed 'Tickets') -and @(Get-Topics).Count -eq 11 }
+Send-Keys '^z'
+Test-Ui 'mind map: Ctrl+Z brings it back' { (Get-TopicNamed 'Tickets') -and @(Get-Topics).Count -eq 12 }
+& $Ui click -Id 'MapTopic:seed-car' -Double 6>&1 | Out-Null
+Start-Sleep -Milliseconds 400
+Send-Keys '{END}'
+Send-Text ' today'
+Test-Ui 'mind map: a double-click puts the caret in a title, and keys are typed into it' { (Get-UiName 'MapTopic:seed-car') -eq 'Car hire today' -and (Get-UiStatus 'MapTopic:seed-car') -match 'typing' }
+Send-Keys '{ESC}'
+Test-Ui 'mind map: Esc ends the typing and keeps what was typed' { (Get-UiName 'MapTopic:seed-car') -eq 'Car hire today' -and (Get-UiStatus $mapSurface) -notmatch 'typing' }
+Send-Text '/'
+Test-Ui 'mind map: a slash opens the menu for the selected topic' { (Get-UiStatus $mapSurface) -match ', menu' }
+Send-Text 'red'
+Send-Keys '{ENTER}'
+Test-Ui 'mind map: typing narrows it, and Enter chooses' { (Get-UiStatus 'MapTopic:seed-car') -match 'colour red' -and (Get-UiStatus $mapSurface) -notmatch ', menu' -and (Get-UiName 'MapTopic:seed-car') -eq 'Car hire today' }
+# A floating topic dragged onto another becomes its child.
+Send-Drag 'MapTopic:seed-ideas' 'MapTopic:seed-stay'
+Start-Sleep -Milliseconds 400
+Test-Ui 'mind map: a topic dragged onto another becomes its child' { (Get-UiStatus 'MapTopic:seed-ideas') -match '^level 2' }
+Send-Keys '^z'
+Test-Ui 'mind map: and Ctrl+Z puts it back where it floated' { (Get-UiStatus 'MapTopic:seed-ideas') -match '^floating' }
+# A note dragged from the sidebar becomes a topic that stands for it.
+$budgetRow = Get-UiId -Name 'Budget' -Prefix 'note:' -Within 'Sidebar'
+Send-Drag $budgetRow 'MapTopic:seed-there'
+Start-Sleep -Milliseconds 500
+Test-Ui 'mind map: a note dragged from the sidebar onto a topic becomes a topic that stands for it' {
+    ($stood = Get-TopicNamed 'Budget') -and (Get-UiStatus $stood) -match 'link' -and @(Get-Topics).Count -eq 13
+}
+$mapZoomWas = Get-UiStatus 'MapZoom'
+& $Ui wheel -Id $mapSurface -Y 3 -Keys ctrl 6>&1 | Out-Null
+Start-Sleep -Milliseconds 400
+$null = Wait-Ui { (Get-UiStatus 'MapZoom') -ne $mapZoomWas } 3000
+Test-Ui "mind map: with Ctrl held the wheel zooms (from $mapZoomWas to $(Get-UiStatus 'MapZoom'))" {
+    (Get-UiStatus 'MapZoom') -match '^(\d+)%$' -and [int]$Matches[1] -gt 1.2 * [int]($mapZoomWas -replace '%', '')
+}
+
 Test-Ui 'the log holds no unhandled exception' { -not ((Get-Content $LogFile -ErrorAction SilentlyContinue) -match 'unhandled exception') }
 Test-Ui 'the log shows nothing going wrong' { -not ((Get-Content $LogFile -ErrorAction SilentlyContinue) -match 'error shown') }
 Invoke-UiMenu 'File' 'Exit'
 $null = Wait-Ui { @(Get-Fixture-Processes).Count -eq 0 } 5000
 
+[System.Windows.Forms.Cursor]::Position = $pointerWas
 Show-UiResults
 Stop-Fixture-Processes
 exit $script:UiFailed.Count

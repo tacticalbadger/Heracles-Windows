@@ -215,6 +215,13 @@ internal static unsafe partial class Pdfium
     [LibraryImport(Library)]
     public static partial int FPDFText_SetCharcodes(nint textObject, uint* codes, nuint count);
 
+    /// <summary>How a piece of text is drawn: 0 filled, 3 not at all, and still there to be read.</summary>
+    [LibraryImport(Library)]
+    public static partial int FPDFTextObj_SetTextRenderMode(nint textObject, int renderMode);
+
+    [LibraryImport(Library)]
+    public static partial void FPDFPageObj_Destroy(nint pageObject);
+
     [LibraryImport(Library)]
     public static partial void FPDFPageObj_Transform(nint pageObject, double a, double b, double c, double d, double e, double f);
 

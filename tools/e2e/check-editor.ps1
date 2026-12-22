@@ -110,7 +110,14 @@ function Get-Pictures { @(Get-UiIds -Prefix 'Emoji:' -Within 'EmojiPictures') }
 # Focusing a block puts the caret at its end.
 Set-UiFocus $block
 Invoke-UiMenu 'Format' $emojiItem
-Test-Ui 'emoji: Format > Emoji opens the panel, for the text' { (Find-UiShown -Id 'EmojiPanel') -and (Get-UiName 'EmojiName') -eq 'Choose an emoji' -and -not (Find-UiShown -Id 'EmojiRemove') }
+# The line under the pictures names the one the real pointer rests on, if
+# it happens to rest on one: a check with a real mouse that was run before
+# this one can have left it there.
+Test-Ui 'emoji: Format > Emoji opens the panel, for the text' {
+    $says = Get-UiName 'EmojiName'
+    (Find-UiShown -Id 'EmojiPanel') -and -not (Find-UiShown -Id 'EmojiRemove') -and
+        ($says -eq 'Choose an emoji' -or @(Get-Pictures | ForEach-Object { Get-UiName $_ }) -contains $says)
+}
 Set-UiValue 'EmojiSearch' 'party popper'
 $null = Wait-Ui { (Get-UiName (@(Get-Pictures)[0])) -eq 'party popper' }
 Invoke-Ui -Id (@(Get-Pictures)[0])

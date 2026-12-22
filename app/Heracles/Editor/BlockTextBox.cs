@@ -180,6 +180,40 @@ internal sealed class BlockTextBox : RichTextBox
         }
     }
 
+    /// <summary>
+    /// Show a line of text that is no block's, in a type of its own: the
+    /// title of a topic on a mind map. The selection is not kept.
+    /// </summary>
+    public void Show(RichText text, EditorFont font, double lineHeight)
+    {
+        IsCode = false;
+        BeginChange();
+        try
+        {
+            if (Document.Blocks.Count != 1 || Document.Blocks.FirstBlock != paragraph)
+            {
+                Document.Blocks.Clear();
+                Document.Blocks.Add(paragraph);
+            }
+            FontFamily = Document.FontFamily = font.Family;
+            FontSize = Document.FontSize = font.Size;
+            FontWeight = Document.FontWeight = font.Weight;
+            paragraph.LineHeight = lineHeight;
+            paragraph.TextAlignment = TextAlignment.Left;
+            paragraph.Inlines.Clear();
+            foreach (var inline in EditorTheme.Inlines(new Block("", BlockKind.Paragraph, text), emoji: false))
+            {
+                // Code is a little smaller than the words round it, whatever their size.
+                if (inline.GetValue(EditorTheme.MarksProperty) is TextStyle { Code: true }) inline.FontSize = Math.Round(font.Size * 0.9);
+                paragraph.Inlines.Add(inline);
+            }
+        }
+        finally
+        {
+            EndChange();
+        }
+    }
+
     private IEnumerable<Inline> Leaves => EditorTheme.Leaves(paragraph.Inlines);
 
     private static string TextOf(Inline inline) => inline switch
@@ -303,6 +337,9 @@ internal sealed class BlockTextBox : RichTextBox
     /// <summary>Offer a key to the editor, as a key press does. True when the editor took it.</summary>
     public bool OfferKey(Key key, ModifierKeys modifiers) => KeyHandler?.Invoke(key, modifiers) == true;
 
+    /// <summary>True while the key being offered is one held down, coming again by itself.</summary>
+    public bool IsRepeatedKey { get; private set; }
+
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         // A key pressed with Alt arrives as a system key. A key an input
@@ -311,6 +348,7 @@ internal sealed class BlockTextBox : RichTextBox
         // The right-hand Alt of many keyboards types characters (a brace, an
         // at sign) and reports itself as Ctrl+Alt. Those are not commands.
         var typesACharacter = Keyboard.IsKeyDown(Key.RightAlt) && (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        IsRepeatedKey = e.IsRepeat;
         if (key != Key.ImeProcessed && !IsComposing && !typesACharacter && OfferKey(key, Keyboard.Modifiers))
         {
             e.Handled = true;

@@ -30,6 +30,7 @@ internal sealed class EditorCoordinator : IBlockEditorHost, IDisposable
     private readonly AppModel model;
     private readonly Action<Action, TimeSpan> later;
     private readonly IDisposable registration;
+    private readonly IDisposable arrivals;
     private (string NoteId, bool Editable, long Revision)? shown;
     private string? revealed;
     private bool isDirty;
@@ -75,6 +76,10 @@ internal sealed class EditorCoordinator : IBlockEditorHost, IDisposable
         this.later = later ?? OnATimer;
         Editor.Host = this;
         registration = model.RegisterSaver(Save);
+        // A picture whose file had not come from the library folder yet is
+        // asked for again when one comes, without the note being loaded
+        // again: the caret and the steps to undo stay as they are.
+        arrivals = model.WhenFilesArrive(Editor.LookAgainForMissingPictures);
     }
 
     private static void OnATimer(Action work, TimeSpan after)
@@ -93,6 +98,7 @@ internal sealed class EditorCoordinator : IBlockEditorHost, IDisposable
     {
         Save();
         registration.Dispose();
+        arrivals.Dispose();
     }
 
     /// <summary>
@@ -153,16 +159,19 @@ internal sealed class EditorCoordinator : IBlockEditorHost, IDisposable
         saveNumber++;
         if (!isDirty || shown is not { } current) return;
         isDirty = false;
-        if (!model.SaveDocument(current.NoteId, Editor.Json, EditorId))
+        // The save names the revision the editor's text was made from. If
+        // a version from the library folder was stored since, the core
+        // keeps that one beside the note before this is written over it.
+        if (model.SaveDocument(current.NoteId, Editor.Json, EditorId, current.Revision) is not { } saved)
         {
-            // It is still unsaved, and the next change or the next ask tries again.
+            // It is still unsaved, and the next change or the next ask
+            // tries again: it still says it was made from the revision it
+            // was. The latest revision may be another PC's, which this
+            // editor has never shown.
             isDirty = true;
             return;
         }
-        if (model.DocumentChangeFor(current.NoteId) is { } saved && shown is { } now && now.NoteId == current.NoteId)
-        {
-            shown = now with { Revision = saved.Revision };
-        }
+        if (shown is { } now && now.NoteId == current.NoteId) shown = now with { Revision = saved.Revision };
     }
 
     public string? ShownNoteId => shown?.NoteId;

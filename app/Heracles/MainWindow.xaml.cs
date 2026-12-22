@@ -29,7 +29,7 @@ public partial class MainWindow : Window
         this.model = model;
         Workspace = new Workspace(model);
 
-        sidebar = new SidebarView(model, Workspace);
+        sidebar = new SidebarView(model, Workspace) { ShowLibraryLocation = ShowLibraryLocation };
         SidebarHost.Child = sidebar;
         panes = new PaneHost(model, Workspace);
         PaneArea.Child = panes;
@@ -43,6 +43,8 @@ public partial class MainWindow : Window
         BuildMenus();
 
         model.Changed += OnModelChanged;
+        // What the library's folder has to say is said at the foot of the sidebar.
+        if (model.LibraryFolder is { } folder) folder.Changed += sidebar.ShowFolderLine;
         Workspace.TreeChanged += OnTreeChanged;
         Workspace.SwitcherChanged += OnSwitcherChanged;
         // Nothing typed is lost to a window closing: every editor saves first.
@@ -52,6 +54,7 @@ public partial class MainWindow : Window
             panes.Close();
             // The model outlives the window: it must not keep calling it.
             model.Changed -= OnModelChanged;
+            if (model.LibraryFolder is { } leaving) leaving.Changed -= sidebar.ShowFolderLine;
             Workspace.TreeChanged -= OnTreeChanged;
             Workspace.SwitcherChanged -= OnSwitcherChanged;
         };
@@ -98,6 +101,12 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>File ▸ Library Location…: where the library is kept, and the choosing of a folder for it.</summary>
+    private void ShowLibraryLocation()
+    {
+        if (model?.LibraryFolder is { } folder) Heracles.LibraryFolder.LibraryLocationWindow.Show(this, folder);
+    }
+
     private void UpdateTitle()
     {
         Title = Workspace?.ActiveNote?.DisplayTitle() is { } title ? Cut(title, 80) : "Heracles";
@@ -122,12 +131,16 @@ public partial class MainWindow : Window
         file.Items.Add(Command("New _Section", () => workspace.CreateNote(NoteKind.Section), Key.N, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+N"));
         file.Items.Add(Command("New _To-Do List", () => workspace.CreateNote(NoteKind.TodoList), Key.T, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+T"));
         file.Items.Add(Command("New _Whiteboard", () => workspace.CreateNote(NoteKind.Whiteboard)).Id("NewWhiteboard"));
+        file.Items.Add(Command("New _Mind Map", () => workspace.CreateNote(NoteKind.MindMap)).Id("NewMindMap"));
         file.Items.Add(Command("New Note_book", () => workspace.CreateNote(NoteKind.Notebook)));
         file.Items.Add(new Separator());
         // The library's one GitHub board: opened, and made the first time.
         file.Items.Add(Command("_GitHub Issues", workspace.OpenGitHubBoard).Id("GitHubIssues"));
         file.Items.Add(new Separator());
         file.Items.Add(Command("_Quick Open…", () => workspace.IsSwitcherShown = true, Key.K, ModifierKeys.Control, "Ctrl+K"));
+        file.Items.Add(new Separator());
+        // Where the library is kept: on this PC only, or in a folder.
+        file.Items.Add(Command("Library _Location…", ShowLibraryLocation).Id("LibraryLocationItem"));
         file.Items.Add(new Separator());
         file.Items.Add(Command("_Import…", ChooseFilesToImport, Key.I, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+I"));
         var export = Command("_Export as Markdown…", ChooseExportDestination, Key.E, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+E");
@@ -140,6 +153,8 @@ public partial class MainWindow : Window
         var exportBoardPng = Command("Export Whiteboard as P_NG…", () => ChooseWhiteboardExportDestination(BoardExport.Png)).Id("ExportWhiteboardPng");
         file.Items.Add(exportBoardPdf);
         file.Items.Add(exportBoardPng);
+        // A mind map as it looks, and its topics as an outline other apps read.
+        AddMindMapExports(file, workspace);
         // There is something to export only while a note is open, and a
         // PDF that forbids copying is not written out as its text.
         file.SubmenuOpened += (_, _) =>
@@ -156,17 +171,18 @@ public partial class MainWindow : Window
 
         var note = new MenuItem { Header = "_Note" };
         favoriteItem = Command("Add to _Favorites", workspace.ToggleFavoriteActive, Key.F, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+F");
-        // Ctrl+D, except with a whiteboard in the pane that has the
-        // keyboard: there it duplicates what is selected on the board, and
-        // this copies the whole note by the menu only.
-        var duplicate = Command(
-            "_Duplicate",
-            () =>
+        // Ctrl+D, except with a whiteboard or a mind map in the pane that
+        // has the keyboard: there it duplicates what is selected, and this
+        // copies the whole note by the menu only.
+        var duplicate = Ui.Item("_Duplicate", workspace.DuplicateActive, "Ctrl+D");
+        InputBindings.Add(new KeyBinding(
+            new RelayCommand(() =>
             {
-                if (workspace.FocusedBoard is null) workspace.DuplicateActive();
-                else workspace.Perform(BoardCommand.Duplicate);
-            },
-            Key.D, ModifierKeys.Control, "Ctrl+D");
+                if (workspace.FocusedMap is not null) workspace.SendToMap(Heracles.MindMap.MapCommandKind.Duplicate);
+                else if (workspace.FocusedBoard is not null) workspace.Perform(BoardCommand.Duplicate);
+                else workspace.DuplicateActive();
+            }),
+            Key.D, ModifierKeys.Control));
         var copyLink = Command("Copy _Link", CopyLink, Key.C, ModifierKeys.Control | ModifierKeys.Shift, "Ctrl+Shift+C");
         var trash = Command("Move to _Trash", workspace.TrashActive);
         note.Items.Add(favoriteItem);
@@ -176,6 +192,7 @@ public partial class MainWindow : Window
         // An ordinary page of a PDF's text, right after it, to edit.
         var makePage = Command("_Make a Page of Its Text", () => workspace.MakePageOfActivePdf()).Id("MakePageOfPdf");
         note.Items.Add(makePage);
+        AddMindMapConversions(note, workspace);
         note.Items.Add(new Separator());
         note.Items.Add(trash);
         noteItems = [favoriteItem, duplicate, copyLink, trash];
@@ -184,7 +201,7 @@ public partial class MainWindow : Window
         {
             var active = workspace.ActiveNote;
             foreach (var item in noteItems) item.IsEnabled = active is not null;
-            duplicate.InputGestureText = workspace.FocusedBoard is null ? "Ctrl+D" : "";
+            duplicate.InputGestureText = workspace.FocusedBoard is null && workspace.FocusedMap is null ? "Ctrl+D" : "";
             favoriteItem.Header = active?.Favorited == true ? "Remove from _Favorites" : "Add to _Favorites";
             makePage.IsEnabled = workspace.CanMakePageOfActivePdf;
         };
@@ -202,6 +219,7 @@ public partial class MainWindow : Window
             () =>
             {
                 if (Editor() is { } editor) editor.Undo();
+                else if (workspace.FocusedMap is { } map) map.UndoFromMenu();
                 else workspace.Perform(BoardCommand.Undo);
             },
             "Ctrl+Z");
@@ -210,6 +228,7 @@ public partial class MainWindow : Window
             () =>
             {
                 if (Editor() is { } editor) editor.Redo();
+                else if (workspace.FocusedMap is { } map) map.RedoFromMenu();
                 else workspace.Perform(BoardCommand.Redo);
             },
             "Ctrl+Y");
@@ -226,20 +245,38 @@ public partial class MainWindow : Window
         edit.Items.Add(new MenuItem { Header = "Select _All", Command = ApplicationCommands.SelectAll, InputGestureText = "Ctrl+A" });
         edit.Items.Add(new Separator());
         // The keyboard goes to the Find field of the PDF in the pane that has it.
-        var findInPdf = Command("_Find in PDF…", workspace.FindInPdf, Key.F, ModifierKeys.Control, "Ctrl+F").Id("FindInPdf");
+        var findInPdf = Ui.Item("_Find in PDF…", workspace.FindInPdf, "Ctrl+F").Id("FindInPdf");
         edit.Items.Add(findInPdf);
+        // Ctrl+F is Find in Mind Map's while a mind map has the keyboard.
+        AddMindMapFind(edit, findInPdf, workspace);
         edit.SubmenuOpened += (_, _) =>
         {
             findInPdf.IsEnabled = workspace.ActiveNote?.Kind == NoteKind.Pdf;
             var editor = Editor();
-            undo.IsEnabled = editor is null ? workspace.CanPerform(BoardCommand.Undo) : editor is { CanUndoAnywhere: true, IsEditable: true };
-            redo.IsEnabled = editor is null ? workspace.CanPerform(BoardCommand.Redo) : editor is { CanRedoAnywhere: true, IsEditable: true };
+            var onMap = editor is null ? workspace.FocusedMap : null;
+            undo.IsEnabled = onMap is not null ? onMap.CanUndoNow
+                : editor is null ? workspace.CanPerform(BoardCommand.Undo) : editor is { CanUndoAnywhere: true, IsEditable: true };
+            redo.IsEnabled = onMap is not null ? onMap.CanRedoNow
+                : editor is null ? workspace.CanPerform(BoardCommand.Redo) : editor is { CanRedoAnywhere: true, IsEditable: true };
             pastePlain.IsEnabled = editor is { IsEditable: true };
         };
 
         var format = new MenuItem { Header = "F_ormat" };
-        MenuItem Mark(string header, Heracles.Editor.TextMark mark, string gesture) =>
-            Ui.Item(header, () => Editor()?.Apply(new Heracles.Editor.EditorFormat.OfMark(mark)), gesture);
+        // A mark is a note's text's, or that of a mind map's title while one is being typed.
+        var marks = new List<MenuItem>();
+        MenuItem Mark(string header, Heracles.Editor.TextMark mark, string gesture)
+        {
+            var item = Ui.Item(
+                header,
+                () =>
+                {
+                    if (Editor() is { } editor) editor.Apply(new Heracles.Editor.EditorFormat.OfMark(mark));
+                    else workspace.FocusedMap?.ToggleInTitle(mark);
+                },
+                gesture);
+            marks.Add(item);
+            return item;
+        }
         MenuItem Kind(string header, Heracles.Editor.BlockTarget target, string? gesture = null) =>
             Ui.Item(header, () => Editor()?.Apply(new Heracles.Editor.EditorFormat.OfBlock(target)), gesture);
         format.Items.Add(Mark("_Bold", Heracles.Editor.TextMark.Bold, "Ctrl+B"));
@@ -300,6 +337,10 @@ public partial class MainWindow : Window
             var editor = Editor();
             var canFormat = editor is { IsEditable: true };
             foreach (var item in format.Items.OfType<MenuItem>()) item.IsEnabled = canFormat;
+            if (editor is null && workspace.FocusedMap is { Typing: not null, IsEditable: true })
+            {
+                foreach (var item in marks) item.IsEnabled = true;
+            }
             // Each table item says whether there is anything for it to do
             // where the caret is, and the switches are ticked when on.
             foreach (var (item, command) in tableItems)
@@ -364,19 +405,24 @@ public partial class MainWindow : Window
         };
 
         var view = new MenuItem { Header = "_View" };
-        // A whiteboard's zoom.
+        // A mind map's other view, and then a whiteboard's zoom, or a mind
+        // map's, which its outline has not.
+        AddMindMapView(view, workspace);
         var zooms = new List<MenuItem>
         {
-            Command("Zoom _In", () => workspace.Perform(BoardCommand.ZoomIn), Key.OemPlus, ModifierKeys.Control, "Ctrl+="),
-            Command("Zoom _Out", () => workspace.Perform(BoardCommand.ZoomOut), Key.OemMinus, ModifierKeys.Control, "Ctrl+-"),
-            Command("_Actual Size", () => workspace.Perform(BoardCommand.ActualSize), Key.D0, ModifierKeys.Control, "Ctrl+0"),
-            Command("Zoom to _Fit", () => workspace.Perform(BoardCommand.ZoomToFit), Key.D9, ModifierKeys.Control, "Ctrl+9"),
+            Command("Zoom _In", () => workspace.Zoom(BoardCommand.ZoomIn, Heracles.MindMap.MapCommandKind.ZoomIn), Key.OemPlus, ModifierKeys.Control, "Ctrl+="),
+            Command("Zoom _Out", () => workspace.Zoom(BoardCommand.ZoomOut, Heracles.MindMap.MapCommandKind.ZoomOut), Key.OemMinus, ModifierKeys.Control, "Ctrl+-"),
+            Command("_Actual Size", () => workspace.Zoom(BoardCommand.ActualSize, Heracles.MindMap.MapCommandKind.ActualSize), Key.D0, ModifierKeys.Control, "Ctrl+0"),
+            Command("Zoom to _Fit", () => workspace.Zoom(BoardCommand.ZoomToFit, Heracles.MindMap.MapCommandKind.ZoomToFit), Key.D9, ModifierKeys.Control, "Ctrl+9"),
         };
         foreach (var item in zooms) view.Items.Add(item);
         view.Items.Add(new Separator());
         view.SubmenuOpened += (_, _) =>
         {
-            foreach (var item in zooms) item.IsEnabled = workspace.FocusedBoard is not null;
+            foreach (var item in zooms)
+            {
+                item.IsEnabled = workspace.FocusedBoard is not null || workspace.CanPerform(Heracles.MindMap.MapCommandKind.ZoomIn);
+            }
         };
         // Oem5 is the backslash key on the keyboards that have one there.
         view.Items.Add(Command("Split _Right", () => workspace.SplitFocused(SplitTarget.Right), Key.Oem5, ModifierKeys.Control, "Ctrl+\\"));
@@ -409,7 +455,7 @@ public partial class MainWindow : Window
         FollowUpdates();
         help.SubmenuOpened += (_, _) => FollowUpdates();
 
-        foreach (var menu in new[] { file, edit, note, format, whiteboard, view, window, help }) MenuBar.Items.Add(menu);
+        foreach (var menu in new[] { file, edit, note, format, whiteboard, BuildMindMapMenu(workspace), view, window, help }) MenuBar.Items.Add(menu);
     }
 
     // Import and export: the core reads and writes; the window asks which files.

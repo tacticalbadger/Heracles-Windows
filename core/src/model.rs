@@ -19,6 +19,10 @@ pub enum NoteKind {
     /// page it is underneath, whose document holds the things on the board,
     /// and told apart by its row in `whiteboards`.
     Whiteboard,
+    /// A map of topics that arranges itself. It is stored as the page it is
+    /// underneath, whose document holds the topics side by side, each
+    /// naming its parent, and told apart by its row in `mind_maps`.
+    MindMap,
 }
 
 impl NoteKind {
@@ -34,6 +38,7 @@ impl NoteKind {
             // What makes it a PDF is kept beside the note too.
             NoteKind::Pdf => "page",
             NoteKind::Whiteboard => "page",
+            NoteKind::MindMap => "page",
         }
     }
 
@@ -50,6 +55,7 @@ impl NoteKind {
             // Never stored either: a note that shows a kept file.
             "pdf" => NoteKind::Pdf,
             "whiteboard" => NoteKind::Whiteboard,
+            "mindmap" => NoteKind::MindMap,
             _ => NoteKind::Page,
         }
     }
@@ -63,6 +69,7 @@ impl NoteKind {
             NoteKind::GithubBoard => "GitHub Issues",
             NoteKind::Pdf => "PDF",
             NoteKind::Whiteboard => "New whiteboard",
+            NoteKind::MindMap => "New mind map",
         }
     }
 }

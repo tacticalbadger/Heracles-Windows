@@ -163,6 +163,14 @@ internal sealed class PdfDrawing(PdfBuilder builder)
 
     public int RunsAsOutlines { get; private set; }
 
+    /// <summary>
+    /// Write each run of text as the outlines of its letters, with the
+    /// run under them as one piece of text that is not drawn: for a page of
+    /// short pieces of text far apart, which a reader would otherwise read
+    /// a letter to a line. A mind map asks for it.
+    /// </summary>
+    public bool RunsStayWhole { get; init; }
+
     /// <param name="placing">Takes a place in the drawing to a place on the page.</param>
     /// <param name="clip">What is wholly outside this, on the page, is left out.</param>
     public void Write(Drawing drawing, Matrix placing, double opacity, Rect? clip)
@@ -289,6 +297,14 @@ internal sealed class PdfDrawing(PdfBuilder builder)
         {
             var scale = placing.M11;
             var origin = placing.Transform(run.BaselineOrigin);
+            if (RunsStayWhole
+                && builder.HiddenText(
+                    font, run.GlyphTypeface.FontUri.ToString(), [.. run.GlyphIndices], origin.X, origin.Y, run.FontRenderingEmSize * scale))
+            {
+                RunsAsText++;
+                builder.Shape(Placed(run.BuildGeometry(), placing), colour, null);
+                return;
+            }
             var glyphs = new List<(ushort Glyph, double Offset)>(run.GlyphIndices.Count);
             double along = 0;
             for (var index = 0; index < run.GlyphIndices.Count; index++)

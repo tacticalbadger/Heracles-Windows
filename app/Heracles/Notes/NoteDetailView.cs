@@ -27,8 +27,12 @@ internal sealed class NoteDetailView : DockPanel
     private Heracles.GitHub.GitHubBoardView? githubBoard;
     private Heracles.Pdf.PdfNoteView? pdf;
     private Heracles.Whiteboard.WhiteboardNoteView? whiteboard;
+    private Heracles.MindMap.MindMapNoteView? mindMap;
     private Note note;
     private bool updating;
+
+    /// <summary>The title being shown, and what it showed when the keyboard came: only what was typed is written.</summary>
+    private FieldText titleField;
 
     /// <summary>The panel of emoji, while it is up for this note's icon.</summary>
     private PanelPopup? iconPanel;
@@ -37,9 +41,16 @@ internal sealed class NoteDetailView : DockPanel
 
     /// <summary>
     /// The note's editor, once it is showing one. A todo list has none, and
-    /// a whiteboard has the editor of the card that is being typed in.
+    /// a whiteboard has the editor of the card that is being typed in, and
+    /// a mind map that of a topic's note, while it has the keyboard.
     /// </summary>
-    public BlockEditorController? Editor => whiteboard is not null ? whiteboard.Board.EditingCardView?.Editor : coordinator?.Editor;
+    public BlockEditorController? Editor =>
+        mindMap is not null ? mindMap.Map.NoteEditor
+        : whiteboard is not null ? whiteboard.Board.EditingCardView?.Editor
+        : coordinator?.Editor;
+
+    /// <summary>The mind map this pane is showing, if it is showing one.</summary>
+    internal Heracles.MindMap.MindMapNoteView? MindMap => mindMap;
 
     /// <summary>The whiteboard this pane is showing, if it is showing one.</summary>
     internal Heracles.Whiteboard.WhiteboardNoteView? Whiteboard => whiteboard;
@@ -50,6 +61,7 @@ internal sealed class NoteDetailView : DockPanel
         this.workspace = workspace;
         this.leafId = leafId;
         this.note = note;
+        titleField = new FieldText(note.Title);
 
         iconButton = Ui.QuietButton("", ChooseIcon, "Choose an icon").Id("NoteIcon:" + leafId).Named("Choose an icon");
         iconButton.Width = 44;
@@ -64,23 +76,30 @@ internal sealed class NoteDetailView : DockPanel
             VerticalAlignment = VerticalAlignment.Center,
             Padding = new Thickness(2, 0, 0, 0),
         }.Id("NoteTitle:" + leafId).Named("Title");
-        title.GotKeyboardFocus += (_, _) => workspace.Tree = workspace.Tree.Focus(leafId);
-        title.LostKeyboardFocus += (_, _) => CommitTitle();
+        title.GotKeyboardFocus += (_, _) =>
+        {
+            titleField.Focus();
+            workspace.Tree = workspace.Tree.Focus(leafId);
+        };
+        title.LostKeyboardFocus += (_, _) => Rename(titleField.Blur());
         // A title changed while the box does not have the keyboard is taken at
         // once: nothing else would ever commit it. (UI Automation's "set
         // value" usually brings the keyboard with it, and then the title is
         // kept like any other, when the keyboard moves on.)
         title.TextChanged += (_, _) =>
         {
-            if (!updating && !title.IsKeyboardFocused) CommitTitle();
+            if (updating) return;
+            titleField.Type(title.Text);
+            if (!title.IsKeyboardFocused) Rename(titleField.Blur());
         };
         title.KeyDown += (_, e) =>
         {
             if (e.Key is not (Key.Enter or Key.Down)) return;
-            CommitTitle();
+            Rename(titleField.Write());
             // From the title, on into the note.
             coordinator?.Editor.FocusStart();
             whiteboard?.Board.Surface.Focus();
+            mindMap?.Map.Surface.Focus();
             e.Handled = true;
         };
 
@@ -100,8 +119,22 @@ internal sealed class NoteDetailView : DockPanel
     /// <summary>Show the note as it is now. Called whenever the library or a document changes.</summary>
     public void Update(Note current)
     {
-        // A panel of emoji up for the note this pane showed before was for that note.
-        if (current.Id != note.Id) iconPanel?.Close();
+        if (current.Id != note.Id)
+        {
+            // A panel of emoji up for the note this pane showed before was for that note.
+            iconPanel?.Close();
+            // And so was a title still being typed: it is that note's, and
+            // the box begins again with this one's.
+            Rename(titleField.Blur());
+            titleField = new FieldText(current.Title);
+            if (title.IsKeyboardFocused) titleField.Focus();
+        }
+        else
+        {
+            // Renamed elsewhere: an untouched title follows, even with the
+            // keyboard in it. What is being typed is not replaced.
+            titleField.Stored(current.Title);
+        }
         note = current;
         iconButton.Content = string.IsNullOrWhiteSpace(note.Icon)
             // The icon font's face: a note with no icon of its own.
@@ -109,17 +142,12 @@ internal sealed class NoteDetailView : DockPanel
             : NoteIcon.EmojiText(note.Icon, 26);
         iconButton.IsEnabled = !note.Trashed;
         title.IsEnabled = !note.Trashed;
-        // What is being typed is not replaced by what is stored.
-        if (!title.IsKeyboardFocused && title.Text != note.Title)
-        {
-            updating = true;
-            try { title.Text = note.Title; }
-            finally { updating = false; }
-        }
+        ShowTitle();
 
         // The header stands over the editor's text column: as wide, and as far in.
         // A board starts at the left, and so does the header over it.
-        // A board is as wide as its pane, and so are a PDF and a whiteboard.
+        // A board is as wide as its pane, and so are a PDF, a whiteboard and a
+        // mind map.
         // A page keeps to a line's width.
         var isBoard = note.Kind is NoteKind.TodoList or NoteKind.GithubBoard;
         var isWide = !note.Kind.HoldsNotes();
@@ -161,6 +189,14 @@ internal sealed class NoteDetailView : DockPanel
             if (!ReferenceEquals(body.Content, whiteboard)) body.Content = whiteboard;
             return;
         }
+        if (note.Kind == NoteKind.MindMap)
+        {
+            // A mind map shows its canvas, under a bar of what can be done on it.
+            if (mindMap is null) mindMap = new Heracles.MindMap.MindMapNoteView(model, workspace, leafId, note);
+            else mindMap.Update(note);
+            if (!ReferenceEquals(body.Content, mindMap)) body.Content = mindMap;
+            return;
+        }
         coordinator ??= MakeEditor();
         if (!ReferenceEquals(body.Content, coordinator.Editor.ScrollView)) body.Content = coordinator.Editor.ScrollView;
         coordinator.Show(note.Id, editable: !note.Trashed, model.DocumentChangeFor(note.Id));
@@ -183,21 +219,37 @@ internal sealed class NoteDetailView : DockPanel
     public void Close()
     {
         iconPanel?.Close();
-        CommitTitle();
+        Rename(titleField.Blur());
         coordinator?.Dispose();
         coordinator = null;
         pdf?.Close();
         pdf = null;
         whiteboard?.Close();
         whiteboard = null;
+        mindMap?.Close();
+        mindMap = null;
     }
 
     /// <summary>The view of the PDF this pane is showing, if it is showing one.</summary>
     internal Heracles.Pdf.PdfNoteView? Pdf => pdf;
 
-    private void CommitTitle()
+    /// <summary>
+    /// Rename the note, when the person changed its title. Either way the
+    /// box then shows what the field holds: with nothing typed, what is
+    /// stored.
+    /// </summary>
+    private void Rename(string? typed)
     {
-        if (title.Text != note.Title && !note.Trashed) model.Rename(note.Id, title.Text);
+        if (typed is not null && typed != note.Title && !note.Trashed) model.Rename(note.Id, typed);
+        ShowTitle();
+    }
+
+    private void ShowTitle()
+    {
+        if (title.Text == titleField.Shown) return;
+        updating = true;
+        try { title.Text = titleField.Shown; }
+        finally { updating = false; }
     }
 
     /// <summary>

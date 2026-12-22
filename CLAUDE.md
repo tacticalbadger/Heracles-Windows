@@ -27,7 +27,7 @@ the same day the eleven after those, to `7ed9742` (its 0.5.3, panes
 arranged by dragging: see "0.3.3"), on 2026-12-11 the eight after
 those (its 0.5.4, every emoji: see "0.5.4"), on 2026-12-13 the
 fifty-eight after those (its 0.6.0, tables, PDFs and whiteboards, and
-three commits more: see "0.6.0"), and on 2026-12-22 the 184 after those
+three commits more: see "0.6.0"), and on 2026-12-22 the 180 after those
 (its 0.7.0, mind maps, and its 0.8.0, a library folder: see "0.8.0").
 **From 0.5.4 on a Windows
 version carries the Mac's number** (see Decisions). When the design is
@@ -396,7 +396,7 @@ above this one carries the same number.
 Owner, 2026-12-22 (in a session of Utopia for Windows, of both apps):
 "utopia-windows and heracles windows have both received some updates.
 get the apps to parity and publish new builds". The Mac's releases since
-0.6.0 are 0.7.0 (mind maps) and 0.8.0 (a library folder), 184 commits,
+0.6.0 are 0.7.0 (mind maps) and 0.8.0 (a library folder), 180 commits,
 and by the rule above this one carries the later number: **there is no
 0.7.0 for Windows**, and 0.8.0 holds both. The work was done by two
 agents at once, each on a branch and a working copy of its own, and
@@ -3746,10 +3746,14 @@ count. The status a session is shown when it starts says nothing of what
 is on GitHub.
 
 **0.8.0 (2026-12-22): mind maps and a library folder: the Mac's 0.7.0
-and 0.8.0.** On the owner's word (quoted under Decisions). **This commit,
-the 63rd, is the one 0.8.0 is built from**, as build 63. The commit after
-it says how the release went, at the very end of these notes ("0.8.0").
-What changed, all of it in this one commit:
+and 0.8.0.** On the owner's word (quoted under Decisions). **The latest
+release is 0.8.0**:
+https://github.com/tacticalbadger/Heracles-Windows/releases/tag/v0.8.0,
+the tag `v0.8.0` at commit `5df5ac3`, build 63, with an installer, a disc
+image and an update archive for each processor, `update-feed.json` and
+`SHA256SUMS`. All of `main` is pushed, this commit included. How the
+release went is at the very end of these notes ("0.8.0"). What changed,
+all of it in that one commit:
 
 - **The core is the Mac's at `aa2a401`**, merged as the top of this file
   says: mind maps as a kind of note (`doc/mindmap.rs`), XMind, FreeMind
@@ -3780,7 +3784,7 @@ What changed, all of it in this one commit:
   `check-disc.ps1` (a mind map shown from the disc).
 - `VERSION` is 0.8.0. The README, release notes for 0.8.0, these notes.
 
-How it was checked before this commit, all on the ARM64 dev PC, on the
+How it was checked before that commit, all on the ARM64 dev PC, on the
 two halves joined:
 
 - 937 Rust tests in 42 programs (1 more is ignored, as on the Mac: it
@@ -5175,4 +5179,112 @@ built from, is under "Current state". This is how the release went.
     update key's one copy; Inno Setup's licence question; the clock on
     this PC, which stepped again that day; and `check-installer.ps1`,
     which needs an installer twin or another account. Four releases
+    have now gone out with their installers compiled and not run.
+
+### 0.8.0: mind maps and a library folder (2026-12-22)
+
+What the release holds, and how it was checked before the commit it was
+built from, is under "Current state". This is how the release went.
+
+- **Fetched first.** Here, nothing was waiting. In the Mac's clone, 180
+  commits since `05fea4b`: 87 to its 0.7.0 (`50d2734`, which records that
+  release) and 93 more to its 0.8.0 (`aa2a401`).
+- **The core first, then two agents at once.** The core was merged on a
+  branch (`ffi.rs` and `model.rs` by `git merge-file`, the rest copied),
+  and its tests run: three of the library folder's failed on Windows.
+  From that branch, mind maps (the Mac's `05fea4b..50d2734`) and the
+  library folder (`50d2734..aa2a401`) were each brought over by an agent
+  of its own, on a branch and in a working copy of its own (`git
+  worktree`, beside this folder), so that neither's build was in the
+  other's way. A folder in the session's scratch space, made and
+  removed, said whose turn it was to have the screen for a check that
+  opens a window. Each agent was stopped once by a limit of 200 turns and
+  told to go on. The two branches merged with no conflict in the code
+  (these notes alone had both sides to keep). The three places where a
+  mind map meets the folder (it saves from a revision, hears of files
+  arriving, asks again for its pictures) were written after the merge,
+  with the Mac's three tests of them, and the sixteen commits became one.
+- **One commit**, `5df5ac3`, the 63rd. It was put right once before it
+  was pushed, by amending it, which leaves the build number as it was:
+  two checks (see "Found on Windows": where the mouse is, and half a
+  second). The packages had been built from it as it stood before that,
+  and hold nothing of what changed, which is two scripts under
+  `tools\e2e` and these notes. Pushed once, to `main`, before anything
+  was published.
+- **Packaged from it**: `tools\build.ps1 core package -Arch x64`, `core
+  app package`, `feed`. Both packages are build 63. The installers are
+  51 and 57 MB, the disc images 238 and 233, the update archives 66 and
+  71. Nothing in either names this machine.
+- **Checked on both packages, before anything was sent** (x64 under
+  emulation): `check-disc` 27 each, with a PDF, a whiteboard and a mind
+  map shown from the disc; `check-shell -Exe` 35, `check-editor -Exe`
+  27, `check-boards -Exe` 39, `check-transfer -Exe` 19, `check-pdf
+  -Exe` 32, `check-whiteboard -Exe` 41, `check-mindmap -Exe` 63 and
+  `check-folder -Exe` 37 each, the last with two real copies of the
+  packaged app on one folder; `check-github` 17 each, so each package
+  asked the real GitHub for a sign-in code and was given one;
+  `check-update`, the whole rehearsal, 31 each; and **`check-input
+  -Exe` 79 each, with the real mouse and keyboard**. Two stops on the
+  way, both a check's own and both mended in the check: the ARM64
+  package's `check-editor` said 26 the first time, and the x64 package's
+  `check-input` 77. Not run on the packages: `check-installer` (it
+  refuses on this PC, as before) and `check-legacy` (run on the dev
+  build of the same code, 20).
+- **Published** with `tools\publish.ps1` after a dry run that would
+  refuse nothing: a draft, eight files, published under `v0.8.0`, the
+  feed read back from `releases/latest/download/update-feed.json`. Ten
+  minutes. No upload broke off.
+- **Read back from GitHub with no credential**: `releases/latest` is
+  `v0.8.0`, "Heracles 0.8.0", not a draft, not a pre-release; the tag
+  is on `5df5ac3`; the SHA-256 and the length GitHub gives for each of
+  the eight files are the local file's; the notes arrived as written.
+- **Then copies took the published update**
+  (`check-published-update.ps1`, 11 checks each time, on both
+  processors): `-From 0.6.0`, `-From 0.5.4` and `-From 0.3.0`. Each
+  released package, unchanged, on a test library, was offered 0.8.0,
+  fetched it from GitHub, installed it and came back as it, file for
+  file. The library each had made was taken to the new form on the way,
+  two steps of it from 0.6.0 and more from the others, and opened.
+- The packages on this machine are the released ones of 0.8.0 (build
+  63), 0.6.0, 0.5.4, 0.3.3, 0.3.2, 0.3.1 and 0.3.0, under
+  `build\release`.
+- **Left behind on this PC, outside what is pushed**: the local branch
+  `port-0.8.0`, which is the sixteen commits the work was made in before
+  they became one (the core, the folder's four, the map's nine, the
+  merge, the words). Nothing needs it: `git branch -D port-0.8.0` when
+  nobody wants to read them. The two working copies and their branches
+  are gone.
+- **For the owner, from this release**:
+  - **The copy installed on this PC will be offered 0.8.0** by its
+    daily look, or from Help ▸ Check for Updates. **Its library changes
+    form when 0.8.0 first opens it**, and 0.6.0 will not open it again.
+    A Mac is the same: one that is to share a folder with this PC needs
+    its own 0.8.0.
+  - **Make a mind map once by hand**: File ▸ New Mind Map, type, Tab,
+    type, Enter, type; drag a topic onto another; press `/` on one. A
+    script's mouse has done that; a hand has done none of it. And **open
+    an XMind file of your own**: every one read so far was written for
+    the purpose.
+  - **Try the library folder first with a folder that holds nothing
+    else, and before trusting it look in `%APPDATA%\Heracles\backups`**:
+    it has passed its tests and a check with two copies of the app on
+    this PC, and it has never met a real OneDrive folder, a second PC, or
+    a Mac. File ▸ Library Location… ▸ Choose Folder… has never opened
+    its real dialog either: a trial run may not choose. Nothing is taken
+    in from a folder before a copy of the library is kept, and Stop
+    Using This Folder removes nothing from either place.
+  - **A PC is told apart by the id Windows gave this installation**
+    (`MachineGuid`), which is handed to the core and hashed, and written
+    nowhere else. Say if you would sooner it were something else.
+  - **Note ▸ Duplicate now copies the note even with a whiteboard in the
+    pane**; before, it duplicated what was selected on the board, which
+    Ctrl+D still does.
+  - The Windows changes to the core are waiting for the Mac repository
+    ("For the Mac repository", 5 to 8). Until it has them, taking the
+    Mac's next core means merging seven files of the folder's and not
+    three.
+  - Still open from before: connecting the GitHub board by hand; the
+    update key's one copy; Inno Setup's licence question; the clock on
+    this PC, which stepped again that day; and `check-installer.ps1`,
+    which needs an installer twin or another account. Five releases
     have now gone out with their installers compiled and not run.
